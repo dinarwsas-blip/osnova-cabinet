@@ -4,15 +4,17 @@
  */
 const DEMO_MODE = true;
 
-/* Таблица ролей. Ключ — числовой telegram_id пользователя. */
-const ROLE_BY_TELEGRAM_ID = {
-  1000000001: { role: "client", name: "Мария Орлова", objectIds: ["obj-severny"] },
-  1000000002: { role: "foreman", name: "Алексей Кузнецов", objectIds: ["obj-severny", "obj-sadovaya"] },
-  1000000003: { role: "client", name: "Дмитрий Белов", objectIds: ["obj-sadovaya"] }
+/* Коды входа. Ключ пишут без учёта регистра.
+   prorab — прораб, zakaz-1 и zakaz-2 — заказчики своих объектов.
+   Новый заказчик = новая строка. */
+const ACCESS_CODES = {
+  "prorab": { role: "foreman", name: "Тимур Ким", objectIds: ["obj-severny", "obj-sadovaya"] },
+  "zakaz-1": { role: "client", name: "Заказчик 1", objectIds: ["obj-severny"] },
+  "zakaz-2": { role: "client", name: "Заказчик 2", objectIds: ["obj-sadovaya"] }
 };
 
 const STORAGE_KEY = "osnova-mini-app-v1";
-const DEMO_ROLE_KEY = "osnova-demo-role";
+const ACCESS_CODE_KEY = "osnova-access-code";
 const DB_NAME = "osnova-mini-app";
 const DB_STORE = "files";
 const MAX_FILE_BYTES = 1.5 * 1024 * 1024;
@@ -112,6 +114,9 @@ const state = {
   role: null,
   userName: "",
   telegramId: null,
+  accessCode: "",
+  objectIds: [],
+  loginError: "",
   unknownUser: null,
   tab: "home",
   stack: [],
@@ -230,21 +235,9 @@ function getObject(id) {
 }
 
 function visibleObjects() {
-  if (state.role === "foreman") {
-    const profile = state.telegramId ? ROLE_BY_TELEGRAM_ID[state.telegramId] : null;
-    if (profile && profile.role === "foreman" && !DEMO_MODE) {
-      return state.data.objects.filter((item) => profile.objectIds.includes(item.id));
-    }
-    return state.data.objects.slice();
-  }
-  const profile = state.telegramId ? ROLE_BY_TELEGRAM_ID[state.telegramId] : null;
-  if (profile && profile.role === "client") {
-    return state.data.objects.filter((item) => profile.objectIds.includes(item.id));
-  }
-  if (state.role === "client") {
-    return state.data.objects.filter((item) => item.id === "obj-severny");
-  }
-  return [];
+  const ids = state.objectIds || [];
+  if (!ids.length) return state.role === "foreman" ? state.data.objects.slice() : [];
+  return state.data.objects.filter((item) => ids.includes(item.id));
 }
 
 function currentObject() {
@@ -525,20 +518,42 @@ function goTab(tab) {
   render();
 }
 
-function setRole(role, persistDemo) {
-  state.role = role;
-  state.userName = role === "foreman" ? "Алексей Кузнецов" : "Мария Орлова";
-  if (state.telegramId && ROLE_BY_TELEGRAM_ID[state.telegramId] && !DEMO_MODE) {
-    state.userName = ROLE_BY_TELEGRAM_ID[state.telegramId].name;
-  }
-  state.tab = role === "foreman" ? "objects" : "home";
+function applyProfile(code, profile) {
+  state.accessCode = code;
+  state.role = profile.role;
+  state.userName = profile.name;
+  state.objectIds = profile.objectIds.slice();
+  state.loginError = "";
+  state.unknownUser = null;
+  state.tab = profile.role === "foreman" ? "objects" : "home";
   state.stack = [];
   state.docsTab = "contract";
   const objects = visibleObjects();
   state.selectedObjectId = objects[0] ? objects[0].id : null;
-  if (persistDemo && DEMO_MODE) {
-    try { localStorage.setItem(DEMO_ROLE_KEY, role); } catch (err) { /* ignore */ }
+  try { localStorage.setItem(ACCESS_CODE_KEY, code); } catch (err) { /* ignore */ }
+  render();
+}
+
+function loginWithCode(raw) {
+  const code = String(raw || "").trim().toLowerCase();
+  const profile = ACCESS_CODES[code];
+  if (!profile) {
+    state.loginError = "Код не найден. Проверьте и введите ещё раз.";
+    render();
+    return;
   }
+  haptic("success");
+  applyProfile(code, profile);
+}
+
+function logout() {
+  state.role = null;
+  state.userName = "";
+  state.accessCode = "";
+  state.objectIds = [];
+  state.loginError = "";
+  state.stack = [];
+  try { localStorage.removeItem(ACCESS_CODE_KEY); } catch (err) { /* ignore */ }
   render();
 }
 
@@ -556,13 +571,10 @@ function headerHtml(subtitle) {
 }
 
 function demoBannerHtml() {
-  if (!DEMO_MODE) return "";
   return (
-    '<div class="banner"><strong>Демо-режим.</strong> Данные вымышленные и хранятся только на этом устройстве.</div>' +
-    '<div class="switcher">' +
-    '<button type="button" class="ghost-btn' + (state.role === "client" ? " active" : "") + '" data-action="role" data-role="client">Заказчик</button>' +
-    '<button type="button" class="ghost-btn' + (state.role === "foreman" ? " active" : "") + '" data-action="role" data-role="foreman">Прораб</button>' +
-    "</div>"
+    '<div class="banner"><strong>Код:</strong> ' + escapeHtml(state.accessCode) +
+    '. Данные хранятся только на этом устройстве. ' +
+    '<button type="button" class="link-btn" data-action="logout">Выйти</button></div>'
   );
 }
 
@@ -589,21 +601,23 @@ function screenClass(hasNav) {
   return cls;
 }
 
-function renderPicker() {
+function renderLogin() {
   setMainButton(null);
   setBackButton(false);
+  const error = state.loginError
+    ? '<p class="small" style="color:#f6ad55">' + escapeHtml(state.loginError) + "</p>"
+    : "";
   return (
     '<div class="' + screenClass(false) + '">' +
-    headerHtml("Личный кабинет") +
+    headerHtml("Вход") +
     '<div class="card unknown">' +
-    "<h2>Демонстрационный вход</h2>" +
-    '<p class="muted">Приложение открыто вне Telegram. Выберите роль, чтобы посмотреть кабинет.</p>' +
-    '<div class="role-pick">' +
-    '<button type="button" class="primary-btn" data-action="role" data-role="client">Войти как заказчик</button>' +
-    '<button type="button" class="ghost-btn" data-action="role" data-role="foreman">Войти как прораб</button>' +
-    "</div>" +
-    '<p class="small muted">Демо-ID: заказчик 1000000001, прораб 1000000002.</p>' +
-    "</div></div>"
+    "<h2>Введите код доступа</h2>" +
+    '<p class="muted">Код выдаёт компания. У заказчика и прораба коды разные.</p>' +
+    '<form id="login-form">' +
+    '<input class="field" id="access-code" name="code" type="text" autocomplete="off" placeholder="Например, prorab" required style="margin:12px 0">' +
+    error +
+    '<button type="submit" class="primary-btn">Войти</button>' +
+    "</form></div></div>"
   );
 }
 
@@ -930,11 +944,11 @@ function renderApp() {
 
 function render() {
   const root = document.getElementById("app");
-  if (state.unknownUser) root.innerHTML = renderUnknown();
-  else if (!state.role && DEMO_MODE) root.innerHTML = renderPicker();
-  else if (!state.role) root.innerHTML = renderClosedDemo();
+  if (!state.role) root.innerHTML = renderLogin();
   else root.innerHTML = renderApp();
   bindDropzone();
+  const input = document.getElementById("access-code");
+  if (input) input.focus();
 }
 
 function bindDropzone() {
@@ -1138,7 +1152,7 @@ function onAppClick(event) {
   if (!target) return;
   const action = target.getAttribute("data-action");
   if (action === "tab") goTab(target.getAttribute("data-tab"));
-  else if (action === "role") setRole(target.getAttribute("data-role"), true);
+  else if (action === "logout") logout();
   else if (action === "back") popScreen();
   else if (action === "docs-tab") {
     state.docsTab = target.getAttribute("data-tab");
@@ -1174,6 +1188,12 @@ function onAppInput(event) {
 }
 
 function onAppSubmit(event) {
+  if (event.target && event.target.id === "login-form") {
+    event.preventDefault();
+    const field = event.target.querySelector("#access-code");
+    loginWithCode(field ? field.value : "");
+    return;
+  }
   if (event.target && event.target.id === "schedule-form") {
     event.preventDefault();
     saveScheduleForm();
@@ -1185,37 +1205,22 @@ function resolveSession() {
   setupTelegramChrome();
   if (isTelegramRuntime(tg)) {
     const user = tg.initDataUnsafe && tg.initDataUnsafe.user;
-    if (!user || !user.id) {
-      state.unknownUser = { id: "не определён", first_name: "Пользователь Telegram" };
-      return;
-    }
-    state.telegramId = Number(user.id);
-    const profile = ROLE_BY_TELEGRAM_ID[state.telegramId] || ROLE_BY_TELEGRAM_ID[String(user.id)];
-    if (!profile) {
-      state.unknownUser = user;
-      return;
-    }
-    state.userName = profile.name || [user.first_name, user.last_name].filter(Boolean).join(" ");
-    state.role = profile.role;
-    if (DEMO_MODE) {
-      const saved = localStorage.getItem(DEMO_ROLE_KEY);
-      if (saved === "client" || saved === "foreman") state.role = saved;
-    }
-    return;
+    if (user && user.id) state.telegramId = Number(user.id);
   }
-  if (!DEMO_MODE) return;
-  const saved = localStorage.getItem(DEMO_ROLE_KEY);
-  if (saved === "client" || saved === "foreman") {
-    state.role = saved;
-    state.userName = saved === "foreman" ? "Алексей Кузнецов" : "Мария Орлова";
-  }
+  let saved = "";
+  try { saved = localStorage.getItem(ACCESS_CODE_KEY) || ""; } catch (err) { saved = ""; }
+  const profile = ACCESS_CODES[String(saved).toLowerCase()];
+  if (!profile) return;
+  state.accessCode = String(saved).toLowerCase();
+  state.role = profile.role;
+  state.userName = profile.name;
+  state.objectIds = profile.objectIds.slice();
 }
 
 function boot() {
   state.data = loadState();
   resolveSession();
   if (state.role) {
-    state.userName = state.userName || (state.role === "foreman" ? "Алексей Кузнецов" : "Мария Орлова");
     state.tab = state.role === "foreman" ? "objects" : "home";
     const objects = visibleObjects();
     state.selectedObjectId = objects[0] ? objects[0].id : null;
