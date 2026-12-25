@@ -28,6 +28,12 @@ const DOC_TYPES = {
   photo: "Фото"
 };
 
+/* Сюда вставим ссылку, когда камера будет куплена и установлена. */
+const CAMERA = {
+  snapshotUrl: "",
+  streamUrl: ""
+};
+
 const STATUS_LABELS = {
   planned: "Запланировано",
   in_progress: "В работе",
@@ -607,8 +613,8 @@ function logout() {
 function logoMark(size) {
   return (
     '<svg width="' + size + '" height="' + size + '" viewBox="0 0 64 64" aria-label="ОСНОВА" style="width:' + size +
-    'px;height:' + size + 'px;border-radius:12px;display:block;flex:0 0 auto;background:#243547">' +
-    '<rect width="64" height="64" rx="12" fill="#243547"/>' +
+    'px;height:' + size + 'px;border-radius:14px;display:block;flex:0 0 auto;background:#243547;box-shadow:0 0 0 1px #243547">' +
+    '<rect width="64" height="64" rx="14" fill="#243547"/>' +
     '<rect x="10" y="10" width="18" height="18" rx="2" fill="#ffffff"/>' +
     '<rect x="36" y="10" width="18" height="18" rx="2" fill="#ffffff"/>' +
     '<rect x="10" y="36" width="18" height="18" rx="2" fill="#ffffff"/>' +
@@ -626,7 +632,6 @@ function headerHtml(subtitle) {
     back +
     '<div class="brand"><p class="brand-name">ОСНОВА</p>' +
     '<p class="brand-sub" style="white-space:normal">Московская строительная компания</p>' +
-    '<p class="brand-sub" style="white-space:normal">ЖК Botanika Saroyi · ул. Шахриабад, 38/3</p>' +
     (subtitle ? '<p class="brand-sub">' + escapeHtml(subtitle) + "</p>" : "") +
     "</div></header>"
   );
@@ -820,6 +825,28 @@ function renderNews() {
   );
 }
 
+function renderCamera() {
+  const object = currentObject();
+  const stream = String(CAMERA.streamUrl || "").trim();
+  const shot = String(CAMERA.snapshotUrl || "").trim();
+  let view = '<div class="card empty">Камера ещё не установлена. Когда её поставят в квартире, здесь появится изображение с объекта.</div>';
+  if (stream) {
+    const file = /\.(m3u8|mp4)(\?|$)/i.test(stream);
+    view = file
+      ? '<video controls autoplay muted playsinline src="' + escapeHtml(stream) + '" style="width:100%;border-radius:12px;background:#0f1824"></video>'
+      : '<img alt="Камера на объекте" src="' + escapeHtml(stream) + '" style="width:100%;border-radius:12px;background:#0f1824">';
+  } else if (shot) {
+    view = '<img alt="Снимок с камеры" src="' + escapeHtml(shot) + (shot.indexOf("?") >= 0 ? "&" : "?") + "t=" + Date.now() + '" style="width:100%;border-radius:12px">' +
+      '<button type="button" class="ghost-btn" data-action="refresh-camera" style="margin-top:12px">Обновить снимок</button>';
+  }
+  return (
+    '<h2 class="section-title">Камера</h2>' +
+    '<p class="muted small">ЖК Botanika Saroyi · ул. Шахриабад, 38/3</p>' +
+    (object ? '<p class="small muted" style="margin-top:-6px">' + escapeHtml(object.name) + "</p>" : "") +
+    view
+  );
+}
+
 function renderClientHome() {
   const object = currentObject();
   if (!object) return '<div class="card empty">Объект не назначен.</div>';
@@ -831,7 +858,8 @@ function renderClientHome() {
     renderNews() +
     '<section class="card">' +
     "<h2>" + escapeHtml(object.name) + "</h2>" +
-    '<p class="muted">' + escapeHtml(object.address) + "</p>" +
+    '<p class="muted">ЖК Botanika Saroyi</p>' +
+    '<p class="muted">ул. Шахриабад, 38/3</p>' +
     '<p class="small muted">Заказчики: ' + escapeHtml(object.clientName) + " · старт " + formatDate(object.startDate) + "</p>" +
     '<p class="small">Договор подписан' + (contractTotal(object) ? " · " + formatMoney(contractTotal(object)) : "") + "</p>" +
     '<div class="progress-ring" style="--p:' + progress + '"><span>' + progress + "%</span></div>" +
@@ -844,7 +872,8 @@ function renderClientHome() {
     '<div class="kpi"><span class="muted small">Материалы</span><b>' + formatMoney(sumAmount(receipts)) + "</b></div>" +
     '<div class="kpi"><span class="muted small">Прораб</span><b>' + escapeHtml(object.foremanName) + "</b></div>" +
     "</div>" +
-    '<button type="button" class="ghost-btn" data-action="tab" data-tab="photos" style="margin-top:12px">Фотоотчёты</button>'
+    '<button type="button" class="ghost-btn" data-action="tab" data-tab="photos" style="margin-top:12px">Фотоотчёты</button>' +
+    '<button type="button" class="ghost-btn" data-action="tab" data-tab="camera" style="margin-top:8px">Камера</button>'
   );
 }
 
@@ -924,7 +953,9 @@ function renderClientDocs() {
 }
 
 function renderForemanObjects() {
-  return visibleObjects().map((object) => {
+  return (
+    '<button type="button" class="ghost-btn" data-action="tab" data-tab="camera" style="margin-bottom:12px">Камера на объекте</button>' +
+    visibleObjects().map((object) => {
     const progress = overallProgress(object);
     return (
       '<button type="button" class="object-card" data-action="open-object" data-id="' + escapeHtml(object.id) + '">' +
@@ -934,7 +965,8 @@ function renderForemanObjects() {
       '<div class="row"><span>' + progress + '%</span><span class="badge work">' + escapeHtml(currentStage(object).name) + "</span></div>" +
       '<div class="bar" style="margin-top:8px"><i style="width:' + progress + '%"></i></div></button>'
     );
-  }).join("");
+  }).join("")
+  );
 }
 
 function renderUpload() {
@@ -1087,6 +1119,7 @@ function renderApp() {
     else if (state.tab === "stages") body = renderStages(false);
     else if (state.tab === "schedule") body = renderSchedule(false);
     else if (state.tab === "photos") body = renderPhotoReports(false);
+    else if (state.tab === "camera") body = renderCamera();
     else body = renderClientDocs();
   } else {
     if (state.tab === "objects") {
@@ -1101,6 +1134,9 @@ function renderApp() {
     } else if (state.tab === "photos") {
       setMainButton(null);
       body = renderPhotoReports(true);
+    } else if (state.tab === "camera") {
+      setMainButton(null);
+      body = renderCamera();
     } else {
       setMainButton("Загрузить", submitUpload);
       body = renderUpload();
@@ -1649,6 +1685,7 @@ function onAppClick(event) {
     if (docs) state.docsTab = docs;
     goTab(target.getAttribute("data-tab"));
   } else if (action === "logout") logout();
+  else if (action === "refresh-camera") render();
   else if (action === "mark-seen") {
     state.seenAt = new Date().toISOString();
     try { localStorage.setItem("osnova-seen-at", state.seenAt); } catch (err) { /* ignore */ }
