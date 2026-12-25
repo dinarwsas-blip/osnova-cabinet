@@ -560,11 +560,7 @@ function headerHtml(subtitle) {
 }
 
 function demoBannerHtml() {
-  return (
-    '<div class="banner"><strong>Код:</strong> ' + escapeHtml(state.accessCode) +
-    '. Данные хранятся только на этом устройстве. ' +
-    '<button type="button" class="link-btn" data-action="logout">Выйти</button></div>'
-  );
+  return "";
 }
 
 const NAV_ICONS = {
@@ -575,21 +571,24 @@ const NAV_ICONS = {
   act: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="m8.2 12.2 2.4 2.4 5-5.2"/></svg>',
   receipt: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><path d="M6 3.5h12V20l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 20V3.5z"/><path d="M9 8.5h6M9 12h6"/></svg>',
   photos: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><path d="M4.5 8h3.2l1.6-2h5.4l1.6 2H19.5V19h-15V8z"/><circle cx="12" cy="13.2" r="2.7"/></svg>',
-  files: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><path d="M4.5 7.5h6l2 2h7v9h-15v-11z"/></svg>'
+  files: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;display:block"><path d="M4.5 7.5h6l2 2h7v9h-15v-11z"/></svg>',
+  logout: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;display:block"><path d="M9 4.5H6.5A2 2 0 0 0 4.5 6.5v11A2 2 0 0 0 6.5 19.5H9"/><path d="M10 12h9.5M16 8.5 19.5 12 16 15.5"/></svg>'
 };
 
 function navHtml(items) {
   return (
-    '<nav class="nav" style="display:flex;gap:2px">' +
+    '<nav class="nav" style="position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:100%;max-width:430px;display:flex;gap:4px;box-sizing:border-box;z-index:30;background:#0f1824;border-top:1px solid #34506e;padding:8px 8px calc(12px + env(safe-area-inset-bottom, 0px))">' +
     items.map((item) => {
-      const active = item.docs
+      const active = item.id !== "logout" && (item.docs
         ? state.tab === "docs" && state.docsTab === item.docs
-        : state.tab === item.id;
+        : state.tab === item.id);
       return (
         '<button type="button" class="nav-btn' + (active ? " active" : "") + '" data-action="tab" data-tab="' +
-        item.id + '"' + (item.docs ? ' data-docs="' + item.docs + '"' : "") + ">" +
+        item.id + '"' + (item.docs ? ' data-docs="' + item.docs + '"' : "") +
+        ' style="flex:1 1 0;min-width:0;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px 2px;border-radius:14px;background:' +
+        (active ? "#e3943f" : "transparent") + ";color:" + (active ? "#fff" : "#9aadc2") + '">' +
         '<span class="nav-ico">' + (NAV_ICONS[item.icon] || "") + "</span>" +
-        '<span class="nav-label">' + escapeHtml(item.label) + "</span></button>"
+        '<span class="nav-label" style="font-size:10px;line-height:1.1;white-space:nowrap">' + escapeHtml(item.label) + "</span></button>"
       );
     }).join("") +
     "</nav>"
@@ -957,14 +956,16 @@ function renderApp() {
     { id: "schedule", label: "График", icon: "schedule" },
     { id: "docs", docs: "contract", label: "Договор", icon: "contract" },
     { id: "docs", docs: "act", label: "Акты", icon: "act" },
-    { id: "docs", docs: "receipt", label: "Чеки", icon: "receipt" }
+    { id: "docs", docs: "receipt", label: "Чеки", icon: "receipt" },
+    { id: "logout", label: "Выйти", icon: "logout" }
   ];
   const foremanNav = [
     { id: "objects", label: "Объект", icon: "home" },
     { id: "stages", label: "Этапы", icon: "stages" },
     { id: "schedule", label: "График", icon: "schedule" },
     { id: "photos", label: "Фото", icon: "photos" },
-    { id: "files", label: "Файлы", icon: "files" }
+    { id: "files", label: "Файлы", icon: "files" },
+    { id: "logout", label: "Выйти", icon: "logout" }
   ];
 
   let body = "";
@@ -997,9 +998,8 @@ function renderApp() {
   }
 
   return (
-    '<div class="' + screenClass(true) + '">' +
+    '<div class="' + screenClass(true) + '" style="padding-bottom:calc(108px + env(safe-area-inset-bottom, 0px))">' +
     headerHtml(subtitle) +
-    demoBannerHtml() +
     body +
     "</div>" +
     navHtml(state.role === "foreman" ? foremanNav : clientNav)
@@ -1342,6 +1342,10 @@ function onAppClick(event) {
   if (!target) return;
   const action = target.getAttribute("data-action");
   if (action === "tab") {
+    if (target.getAttribute("data-tab") === "logout") {
+      logout();
+      return;
+    }
     const docs = target.getAttribute("data-docs");
     if (docs) state.docsTab = docs;
     goTab(target.getAttribute("data-tab"));
