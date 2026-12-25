@@ -1159,8 +1159,7 @@ async function uploadReportFile(file) {
   const response = await fetch(SUPABASE_URL + "/storage/v1/object/reports/" + path, {
     method: "POST",
     headers: sbHeaders({
-      "Content-Type": file.type || "image/jpeg",
-      "x-upsert": "true"
+      "Content-Type": file.type || "image/jpeg"
     }),
     body: file
   });
