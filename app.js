@@ -672,12 +672,12 @@ function logout() {
 function logoMark(size) {
   return (
     '<svg width="' + size + '" height="' + size + '" viewBox="0 0 64 64" aria-label="ОСНОВА" style="width:' + size +
-    'px;height:' + size + 'px;border-radius:14px;display:block;flex:0 0 auto;background:#243547;box-shadow:0 0 0 1px #243547">' +
-    '<rect width="64" height="64" rx="14" fill="#243547"/>' +
-    '<rect x="10" y="10" width="18" height="18" rx="2" fill="#ffffff"/>' +
-    '<rect x="36" y="10" width="18" height="18" rx="2" fill="#ffffff"/>' +
-    '<rect x="10" y="36" width="18" height="18" rx="2" fill="#ffffff"/>' +
-    '<rect x="36" y="36" width="18" height="18" rx="2" fill="#ffffff"/>' +
+    'px;height:' + size + 'px;border-radius:14px;display:block;flex:0 0 auto;background:#ffffff;box-shadow:0 0 0 1px #ffffff">' +
+    '<rect width="64" height="64" rx="14" fill="#ffffff"/>' +
+    '<rect x="10" y="10" width="18" height="18" rx="2" fill="#243547"/>' +
+    '<rect x="36" y="10" width="18" height="18" rx="2" fill="#243547"/>' +
+    '<rect x="10" y="36" width="18" height="18" rx="2" fill="#243547"/>' +
+    '<rect x="36" y="36" width="18" height="18" rx="2" fill="#243547"/>' +
     "</svg>"
   );
 }
