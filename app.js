@@ -539,9 +539,10 @@ function headerHtml(subtitle) {
   return (
     '<header class="topbar">' +
     back +
-    '<div class="brand"><p class="brand-name">ОСНОВА</p><p class="brand-sub">' +
-    escapeHtml(subtitle) +
-    "</p></div></header>"
+    '<div class="brand"><p class="brand-name">ОСНОВА</p>' +
+    '<p class="brand-sub" style="white-space:normal">Московская строительная компания</p>' +
+    (subtitle ? '<p class="brand-sub">' + escapeHtml(subtitle) + "</p>" : "") +
+    "</div></header>"
   );
 }
 
@@ -553,13 +554,31 @@ function demoBannerHtml() {
   );
 }
 
+const NAV_ICONS = {
+  home: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>',
+  stages: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 20.5 8 12 12.5 3.5 8 12 3.5z"/><path d="M3.5 12 12 16.5 20.5 12"/><path d="M3.5 16.5 12 21 20.5 16.5"/></svg>',
+  schedule: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3.5v3.5M16 3.5v3.5"/></svg>',
+  contract: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.2L19 8.2V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z"/><path d="M14 3.5V8h4.8M8.5 13h7M8.5 16.5h5"/></svg>',
+  act: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="m8.2 12.2 2.4 2.4 5-5.2"/></svg>',
+  receipt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12V20l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 20V3.5z"/><path d="M9 8.5h6M9 12h6"/></svg>',
+  photos: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 8h3.2l1.6-2h5.4l1.6 2H19.5V19h-15V8z"/><circle cx="12" cy="13.2" r="2.7"/></svg>',
+  files: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7.5h6l2 2h7v9h-15v-11z"/></svg>'
+};
+
 function navHtml(items) {
   return (
     '<nav class="nav">' +
-    items.map((item) =>
-      '<button type="button" class="nav-btn' + (state.tab === item.id ? " active" : "") + '" data-action="tab" data-tab="' +
-      item.id + '">' + escapeHtml(item.label) + "</button>"
-    ).join("") +
+    items.map((item) => {
+      const active = item.docs
+        ? state.tab === "docs" && state.docsTab === item.docs
+        : state.tab === item.id;
+      return (
+        '<button type="button" class="nav-btn' + (active ? " active" : "") + '" data-action="tab" data-tab="' +
+        item.id + '"' + (item.docs ? ' data-docs="' + item.docs + '"' : "") + ">" +
+        '<span class="nav-ico">' + (NAV_ICONS[item.icon] || "") + "</span>" +
+        '<span class="nav-label">' + escapeHtml(item.label) + "</span></button>"
+      );
+    }).join("") +
     "</nav>"
   );
 }
@@ -584,21 +603,17 @@ function renderLogin() {
     : "";
   return (
     '<div class="' + screenClass(false) + '">' +
-    headerHtml("Вход") +
+    headerHtml("") +
+    '<div style="margin-top:18vh">' +
+    '<h2 style="margin:0 0 10px">Вход</h2>' +
     '<div class="card unknown">' +
-    "<h2>Кто вы?</h2>" +
-    '<p class="small muted">версия 4 · NRG:67/2</p>' +
-    '<p class="muted">Выберите роль, чтобы открыть кабинет квартиры.</p>' +
-    '<div class="role-pick">' +
-    '<button type="button" class="primary-btn" data-action="enter" data-code="nrg">Заказчик</button>' +
-    '<button type="button" class="ghost-btn" data-action="enter" data-code="prorab">Прораб</button>' +
-    "</div>" +
-    '<form id="login-form" style="margin-top:16px">' +
-    '<p class="small muted">Или введите свой код, если компания выдала отдельный.</p>' +
-    '<input id="access-code" name="code" type="text" autocomplete="off" placeholder="Код доступа" style="margin:12px 0">' +
+    '<p class="small muted">версия 7 · NRG:67/2</p>' +
+    '<p class="muted">Введите код доступа. У каждого заказчика и у прораба свой код.</p>' +
+    '<form id="login-form">' +
+    '<input id="access-code" name="code" type="text" autocomplete="off" placeholder="Код доступа" required style="margin:12px 0">' +
     error +
-    '<button type="submit" class="ghost-btn">Войти по коду</button>' +
-    "</form></div></div>"
+    '<button type="submit" class="primary-btn">Войти</button>' +
+    "</form></div></div></div>"
   );
 }
 
@@ -708,7 +723,8 @@ function renderClientHome() {
     '<div class="kpi"><span class="muted small">Акты</span><b>' + formatMoney(sumAmount(acts)) + "</b></div>" +
     '<div class="kpi"><span class="muted small">Материалы</span><b>' + formatMoney(sumAmount(receipts)) + "</b></div>" +
     '<div class="kpi"><span class="muted small">Прораб</span><b>' + escapeHtml(object.foremanName) + "</b></div>" +
-    "</div>"
+    "</div>" +
+    '<button type="button" class="ghost-btn" data-action="tab" data-tab="photos" style="margin-top:12px">Фотоотчёты</button>'
   );
 }
 
@@ -777,22 +793,13 @@ function renderDocList(docs, emptyText) {
 function renderClientDocs() {
   const object = currentObject();
   if (!object) return '<div class="card empty">Объект не назначен.</div>';
-  const tabs = [
-    { id: "contract", label: "Договоры" },
-    { id: "act", label: "Акты" },
-    { id: "receipt", label: "Чеки" }
-  ];
+  const titles = { contract: "Договоры", act: "Акты работ", receipt: "Чеки материалов" };
   const docs = docsFor(object.id, state.docsTab);
   const total = sumAmount(docs);
   return (
-    '<div class="tabs">' +
-    tabs.map((tab) =>
-      '<button type="button" class="tab' + (state.docsTab === tab.id ? " active" : "") + '" data-action="docs-tab" data-tab="' +
-      tab.id + '">' + tab.label + "</button>"
-    ).join("") +
-    "</div>" +
-    (state.docsTab !== "contract" ? '<p class="muted small">Итого: ' + formatMoney(total) + "</p>" : '<p class="muted small">Сумма договоров: ' + formatMoney(contractTotal(object)) + "</p>") +
-    renderDocList(docs, "Документов этого типа пока нет.")
+    '<h2 class="section-title">' + escapeHtml(titles[state.docsTab] || "Документы") + "</h2>" +
+    '<p class="muted small">' + (state.docsTab === "contract" && !contractTotal(object) ? "Договор подписан. Файл можно загрузить позже." : "Итого: " + formatMoney(state.docsTab === "contract" ? contractTotal(object) : total)) + "</p>" +
+    renderDocList(docs, "Здесь пока пусто.")
   );
 }
 
@@ -934,18 +941,19 @@ function renderApp() {
   }
 
   const clientNav = [
-    { id: "home", label: "Главная" },
-    { id: "stages", label: "Этапы" },
-    { id: "schedule", label: "График" },
-    { id: "photos", label: "Фото" },
-    { id: "docs", label: "Документы" }
+    { id: "home", label: "Главная", icon: "home" },
+    { id: "stages", label: "Этапы", icon: "stages" },
+    { id: "schedule", label: "График", icon: "schedule" },
+    { id: "docs", docs: "contract", label: "Договор", icon: "contract" },
+    { id: "docs", docs: "act", label: "Акты", icon: "act" },
+    { id: "docs", docs: "receipt", label: "Чеки", icon: "receipt" }
   ];
   const foremanNav = [
-    { id: "objects", label: "Объект" },
-    { id: "stages", label: "Этапы" },
-    { id: "schedule", label: "График" },
-    { id: "photos", label: "Фото" },
-    { id: "files", label: "Файлы" }
+    { id: "objects", label: "Объект", icon: "home" },
+    { id: "stages", label: "Этапы", icon: "stages" },
+    { id: "schedule", label: "График", icon: "schedule" },
+    { id: "photos", label: "Фото", icon: "photos" },
+    { id: "files", label: "Файлы", icon: "files" }
   ];
 
   let body = "";
@@ -1322,8 +1330,11 @@ function onAppClick(event) {
   const target = event.target.closest("[data-action]");
   if (!target) return;
   const action = target.getAttribute("data-action");
-  if (action === "tab") goTab(target.getAttribute("data-tab"));
-  else if (action === "logout") logout();
+  if (action === "tab") {
+    const docs = target.getAttribute("data-docs");
+    if (docs) state.docsTab = docs;
+    goTab(target.getAttribute("data-tab"));
+  } else if (action === "logout") logout();
   else if (action === "enter") loginWithCode(target.getAttribute("data-code"));
   else if (action === "delete-report") deleteReport(target.getAttribute("data-id"));
   else if (action === "back") popScreen();
