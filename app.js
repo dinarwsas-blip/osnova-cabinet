@@ -4,21 +4,20 @@
  */
 const DEMO_MODE = true;
 
-/* Коды входа. Ключ пишут без учёта регистра.
-   prorab — прораб, zakaz-1 и zakaz-2 — заказчики своих объектов.
-   Новый заказчик = новая строка. */
+/* Коды входа. Ключ пишут без учёта регистра. */
 const ACCESS_CODES = {
-  "prorab": { role: "foreman", name: "Тимур Ким", objectIds: ["obj-severny", "obj-sadovaya"] },
-  "zakaz-1": { role: "client", name: "Заказчик 1", objectIds: ["obj-severny"] },
-  "zakaz-2": { role: "client", name: "Заказчик 2", objectIds: ["obj-sadovaya"] }
+  "prorab": { role: "foreman", name: "Тимур Ким", objectIds: ["obj-nrg"] },
+  "nrg": { role: "client", name: "Ирина и Рауф", objectIds: ["obj-nrg"] },
+  "irina": { role: "client", name: "Ирина", objectIds: ["obj-nrg"] },
+  "rauf": { role: "client", name: "Рауф", objectIds: ["obj-nrg"] }
 };
 
-const STORAGE_KEY = "osnova-mini-app-v1";
+const STORAGE_KEY = "osnova-mini-app-v2";
 const ACCESS_CODE_KEY = "osnova-access-code";
 const DB_NAME = "osnova-mini-app";
 const DB_STORE = "files";
-const MAX_FILE_BYTES = 1.5 * 1024 * 1024;
-const MAX_TOTAL_UPLOAD_BYTES = 6 * 1024 * 1024;
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const MAX_TOTAL_UPLOAD_BYTES = 40 * 1024 * 1024;
 
 const DOC_TYPES = {
   contract: "Договор",
@@ -37,75 +36,35 @@ function createDemoState() {
   return {
     objects: [
       {
-        id: "obj-severny",
-        name: "ЖК «Северный»",
-        address: "Москва, ул. Лесная, д. 18, корп. 3, кв. 112",
-        clientName: "Мария Орлова",
-        foremanName: "Алексей Кузнецов",
-        contractBase: 9600000,
-        addendum: 240000,
-        stages: [
-          { id: "st-s-1", name: "Подготовка площадки", weight: 8, progress: 100 },
-          { id: "st-s-2", name: "Фундамент", weight: 14, progress: 100 },
-          { id: "st-s-3", name: "Каркас и перекрытия", weight: 22, progress: 100 },
-          { id: "st-s-4", name: "Кровля", weight: 12, progress: 50 },
-          { id: "st-s-5", name: "Инженерные сети", weight: 16, progress: 50 },
-          { id: "st-s-6", name: "Отделка", weight: 22, progress: 0 },
-          { id: "st-s-7", name: "Сдача объекта", weight: 6, progress: 0 }
-        ]
-      },
-      {
-        id: "obj-sadovaya",
-        name: "Дом на Садовой",
-        address: "Московская обл., д. Сосновка, ул. Садовая, 7",
-        clientName: "Дмитрий Белов",
-        foremanName: "Алексей Кузнецов",
-        contractBase: 6200000,
+        id: "obj-nrg",
+        name: "NRG:67/2",
+        address: "Квартира, проект NRG:67/2",
+        clientName: "Ирина и Рауф",
+        foremanName: "Тимур Ким",
+        contractBase: 0,
         addendum: 0,
+        startDate: "2026-12-26",
+        contractSigned: true,
         stages: [
-          { id: "st-d-1", name: "Подготовка площадки", weight: 10, progress: 100 },
-          { id: "st-d-2", name: "Фундамент", weight: 20, progress: 100 },
-          { id: "st-d-3", name: "Стены", weight: 25, progress: 60 },
-          { id: "st-d-4", name: "Кровля", weight: 15, progress: 0 },
-          { id: "st-d-5", name: "Инженерные сети", weight: 15, progress: 0 },
-          { id: "st-d-6", name: "Отделка", weight: 15, progress: 0 }
+          { id: "st-1", name: "Подготовка квартиры", weight: 8, progress: 0 },
+          { id: "st-2", name: "Демонтаж", weight: 14, progress: 0 },
+          { id: "st-3", name: "Электрика и сантехника", weight: 22, progress: 0 },
+          { id: "st-4", name: "Стяжка и штукатурка", weight: 20, progress: 0 },
+          { id: "st-5", name: "Чистовая отделка", weight: 26, progress: 0 },
+          { id: "st-6", name: "Установка и сдача", weight: 10, progress: 0 }
         ]
       }
     ],
     schedule: [
-      { id: "sch-s-1", objectId: "obj-severny", title: "Подготовка площадки", stageId: "st-s-1", start: "2026-03-10", end: "2026-03-27", status: "done", note: "Демонтаж и вывоз мусора" },
-      { id: "sch-s-2", objectId: "obj-severny", title: "Устройство фундамента", stageId: "st-s-2", start: "2026-04-01", end: "2026-05-28", status: "done", note: "Бетон М350 и армирование" },
-      { id: "sch-s-3", objectId: "obj-severny", title: "Каркас и перекрытия", stageId: "st-s-3", start: "2026-06-02", end: "2026-08-20", status: "done", note: "Кладка и монтаж плит" },
-      { id: "sch-s-4", objectId: "obj-severny", title: "Монтаж кровли", stageId: "st-s-4", start: "2026-08-24", end: "2026-10-15", status: "in_progress", note: "Утепление и покрытие" },
-      { id: "sch-s-5", objectId: "obj-severny", title: "Инженерные сети", stageId: "st-s-5", start: "2026-10-01", end: "2026-11-20", status: "in_progress", note: "Электрика и отопление" },
-      { id: "sch-s-6", objectId: "obj-severny", title: "Отделочные работы", stageId: "st-s-6", start: "2026-11-16", end: "2027-01-20", status: "planned", note: "Чистовая отделка" },
-      { id: "sch-s-7", objectId: "obj-severny", title: "Сдача объекта", stageId: "st-s-7", start: "2027-01-21", end: "2027-02-10", status: "planned", note: "Приёмка заказчиком" },
-      { id: "sch-d-1", objectId: "obj-sadovaya", title: "Подготовка участка", stageId: "st-d-1", start: "2026-04-06", end: "2026-04-18", status: "done", note: "" },
-      { id: "sch-d-2", objectId: "obj-sadovaya", title: "Фундамент дома", stageId: "st-d-2", start: "2026-04-20", end: "2026-06-16", status: "done", note: "" },
-      { id: "sch-d-3", objectId: "obj-sadovaya", title: "Кладка стен", stageId: "st-d-3", start: "2026-06-20", end: "2026-09-30", status: "in_progress", note: "Газобетон" },
-      { id: "sch-d-4", objectId: "obj-sadovaya", title: "Кровля", stageId: "st-d-4", start: "2026-10-05", end: "2026-11-10", status: "planned", note: "" }
+      { id: "sch-1", objectId: "obj-nrg", title: "Защита и подготовка", stageId: "st-1", start: "2026-12-26", end: "2026-12-28", status: "in_progress", note: "Старт работ. Плёнка, укрытие, вывоз." },
+      { id: "sch-2", objectId: "obj-nrg", title: "Демонтаж", stageId: "st-2", start: "2026-12-29", end: "2027-01-12", status: "planned", note: "Сроки черновые, прораб поправит по факту." },
+      { id: "sch-3", objectId: "obj-nrg", title: "Черновая электрика и сантехника", stageId: "st-3", start: "2027-01-13", end: "2027-02-02", status: "planned", note: "" },
+      { id: "sch-4", objectId: "obj-nrg", title: "Стяжка и штукатурка", stageId: "st-4", start: "2027-02-03", end: "2027-02-24", status: "planned", note: "" },
+      { id: "sch-5", objectId: "obj-nrg", title: "Чистовая отделка", stageId: "st-5", start: "2027-02-25", end: "2027-04-10", status: "planned", note: "" },
+      { id: "sch-6", objectId: "obj-nrg", title: "Установка и сдача", stageId: "st-6", start: "2027-04-11", end: "2027-04-25", status: "planned", note: "Приёмка Ириной и Рауфом" }
     ],
-    documents: [
-      { id: "doc-s-c1", objectId: "obj-severny", type: "contract", title: "Договор подряда № ОС-2026/14", date: "2026-03-12", amount: 9600000, fileName: "dogovor-os-2026-14.pdf", mime: "application/pdf", staticPath: "demo/dogovor-os-2026-14.pdf", size: 0 },
-      { id: "doc-s-c2", objectId: "obj-severny", type: "contract", title: "Дополнительное соглашение № 1", date: "2026-06-02", amount: 240000, fileName: "dop-soglashenie-1.pdf", mime: "application/pdf", staticPath: "demo/dop-soglashenie-1.pdf", size: 0 },
-      { id: "doc-s-a1", objectId: "obj-severny", type: "act", title: "Акт № 1. Подготовка площадки", date: "2026-03-28", amount: 768000, fileName: "akt-1-podgotovka.pdf", mime: "application/pdf", staticPath: "demo/akt-1-podgotovka.pdf", size: 0 },
-      { id: "doc-s-a2", objectId: "obj-severny", type: "act", title: "Акт № 2. Фундамент", date: "2026-05-30", amount: 1344000, fileName: "akt-2-fundament.pdf", mime: "application/pdf", staticPath: "demo/akt-2-fundament.pdf", size: 0 },
-      { id: "doc-s-a3", objectId: "obj-severny", type: "act", title: "Акт № 3. Каркас и перекрытия", date: "2026-08-22", amount: 2112000, fileName: "akt-3-karkas.pdf", mime: "application/pdf", staticPath: "demo/akt-3-karkas.pdf", size: 0 },
-      { id: "doc-s-r1", objectId: "obj-severny", type: "receipt", title: "Бетон М350, 42 м³", date: "2026-04-18", amount: 214200, fileName: "chek-beton.pdf", mime: "application/pdf", staticPath: "demo/chek-beton.pdf", size: 0 },
-      { id: "doc-s-r2", objectId: "obj-severny", type: "receipt", title: "Арматура А500С, 6,4 т", date: "2026-04-22", amount: 187520, fileName: "chek-armatura.pdf", mime: "application/pdf", staticPath: "demo/chek-armatura.pdf", size: 0 },
-      { id: "doc-s-r3", objectId: "obj-severny", type: "receipt", title: "Кирпич керамический 1НФ", date: "2026-06-11", amount: 156800, fileName: "chek-kirpich.pdf", mime: "application/pdf", staticPath: "demo/chek-kirpich.pdf", size: 0 },
-      { id: "doc-s-r4", objectId: "obj-severny", type: "receipt", title: "Плиты перекрытия ПК", date: "2026-07-03", amount: 248000, fileName: "chek-plity.pdf", mime: "application/pdf", staticPath: "demo/chek-plity.pdf", size: 0 },
-      { id: "doc-s-r5", objectId: "obj-severny", type: "receipt", title: "Утеплитель для кровли", date: "2026-09-19", amount: 73450, fileName: "chek-uteplitel.pdf", mime: "application/pdf", staticPath: "demo/chek-uteplitel.pdf", size: 0 },
-      { id: "doc-s-p1", objectId: "obj-severny", type: "photo", title: "Фундамент после бетонирования", date: "2026-05-28", amount: 0, fileName: "foto-fundament.jpg", mime: "image/jpeg", staticPath: "demo/foto-fundament.jpg", size: 0 },
-      { id: "doc-s-p2", objectId: "obj-severny", type: "photo", title: "Монтаж кровли", date: "2026-09-12", amount: 0, fileName: "foto-krovlya.jpg", mime: "image/jpeg", staticPath: "demo/foto-krovlya.jpg", size: 0 },
-      { id: "doc-d-c1", objectId: "obj-sadovaya", type: "contract", title: "Договор подряда № СД-2026/07", date: "2026-04-04", amount: 6200000, fileName: "dogovor-sd-2026-07.pdf", mime: "application/pdf", staticPath: "demo/dogovor-sd-2026-07.pdf", size: 0 },
-      { id: "doc-d-a1", objectId: "obj-sadovaya", type: "act", title: "Акт № 1. Подготовка площадки", date: "2026-04-20", amount: 620000, fileName: "akt-sad-1.pdf", mime: "application/pdf", staticPath: "demo/akt-sad-1.pdf", size: 0 },
-      { id: "doc-d-a2", objectId: "obj-sadovaya", type: "act", title: "Акт № 2. Фундамент", date: "2026-06-18", amount: 1240000, fileName: "akt-sad-2.pdf", mime: "application/pdf", staticPath: "demo/akt-sad-2.pdf", size: 0 },
-      { id: "doc-d-r1", objectId: "obj-sadovaya", type: "receipt", title: "Бетон М300", date: "2026-05-12", amount: 168000, fileName: "chek-sad-beton.pdf", mime: "application/pdf", staticPath: "demo/chek-sad-beton.pdf", size: 0 },
-      { id: "doc-d-r2", objectId: "obj-sadovaya", type: "receipt", title: "Арматура", date: "2026-05-16", amount: 121400, fileName: "chek-sad-armatura.pdf", mime: "application/pdf", staticPath: "demo/chek-sad-armatura.pdf", size: 0 },
-      { id: "doc-d-r3", objectId: "obj-sadovaya", type: "receipt", title: "Газобетонные блоки", date: "2026-08-02", amount: 196500, fileName: "chek-sad-blok.pdf", mime: "application/pdf", staticPath: "demo/chek-sad-blok.pdf", size: 0 },
-      { id: "doc-d-p1", objectId: "obj-sadovaya", type: "photo", title: "Кладка стен", date: "2026-08-18", amount: 0, fileName: "foto-sad-steny.jpg", mime: "image/jpeg", staticPath: "demo/foto-sad-steny.jpg", size: 0 }
-    ]
+    documents: [],
+    reports: []
   };
 }
 
@@ -124,6 +83,7 @@ const state = {
   docsTab: "contract",
   editingScheduleId: null,
   uploadDraft: { objectId: "", type: "act", title: "", amount: "", file: null },
+  reportDraft: { date: "", stageId: "", text: "", files: [] },
   previewUrl: null
 };
 
@@ -269,6 +229,7 @@ function loadState() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.objects) && Array.isArray(parsed.documents) && Array.isArray(parsed.schedule)) {
+        if (!Array.isArray(parsed.reports)) parsed.reports = [];
         return parsed;
       }
     }
@@ -331,8 +292,22 @@ async function idbDel(key) {
 }
 
 function uploadedBytes() {
-  return state.data.documents.reduce((acc, doc) => acc + (doc.staticPath ? 0 : Number(doc.size) || 0), 0);
+  const docs = state.data.documents.reduce((acc, doc) => acc + (doc.staticPath ? 0 : Number(doc.size) || 0), 0);
+  const photos = (state.data.reports || []).reduce((acc, report) => {
+    return acc + (report.photos || []).reduce((sum, photo) => sum + (Number(photo.size) || 0), 0);
+  }, 0);
+  return docs + photos;
 }
+
+function todayIso() {
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return date.getFullYear() + "-" + month + "-" + day;
+}
+
+const photoUrls = {};
+let hydratingPhotos = false;
 
 function setupTelegramChrome() {
   const tg = getTg();
@@ -611,12 +586,18 @@ function renderLogin() {
     '<div class="' + screenClass(false) + '">' +
     headerHtml("Вход") +
     '<div class="card unknown">' +
-    "<h2>Введите код доступа</h2>" +
-    '<p class="muted">Код выдаёт компания. У заказчика и прораба коды разные.</p>' +
-    '<form id="login-form">' +
-    '<input class="field" id="access-code" name="code" type="text" autocomplete="off" placeholder="Например, prorab" required style="margin:12px 0">' +
+    "<h2>Кто вы?</h2>" +
+    '<p class="small muted">версия 4 · NRG:67/2</p>' +
+    '<p class="muted">Выберите роль, чтобы открыть кабинет квартиры.</p>' +
+    '<div class="role-pick">' +
+    '<button type="button" class="primary-btn" data-action="enter" data-code="nrg">Заказчик</button>' +
+    '<button type="button" class="ghost-btn" data-action="enter" data-code="prorab">Прораб</button>' +
+    "</div>" +
+    '<form id="login-form" style="margin-top:16px">' +
+    '<p class="small muted">Или введите свой код, если компания выдала отдельный.</p>' +
+    '<input id="access-code" name="code" type="text" autocomplete="off" placeholder="Код доступа" style="margin:12px 0">' +
     error +
-    '<button type="submit" class="primary-btn">Войти</button>' +
+    '<button type="submit" class="ghost-btn">Войти по коду</button>' +
     "</form></div></div>"
   );
 }
@@ -649,6 +630,62 @@ function renderClosedDemo() {
   );
 }
 
+function renderPhotoReports(editable) {
+  const object = currentObject();
+  if (!object) return '<div class="card empty">Объект не назначен.</div>';
+  const draft = state.reportDraft;
+  if (!draft.date) draft.date = todayIso();
+  if (!draft.stageId && object.stages[0]) draft.stageId = object.stages[0].id;
+  const reports = (state.data.reports || [])
+    .filter((item) => item.objectId === object.id)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
+  const form = editable
+    ? '<form class="card stack" id="report-form">' +
+      "<h2>Новый фотоотчёт</h2>" +
+      '<label class="field">Дата<input type="date" name="date" required value="' + escapeHtml(draft.date) + '"></label>' +
+      '<label class="field">Работа<select name="stageId">' +
+      object.stages.map((stage) =>
+        '<option value="' + escapeHtml(stage.id) + '"' + (draft.stageId === stage.id ? " selected" : "") + ">" +
+        escapeHtml(stage.name) + "</option>"
+      ).join("") +
+      "</select></label>" +
+      '<label class="field">Что сделано<textarea name="text" maxlength="500" placeholder="Коротко: какая работа и что видно на фото">' +
+      escapeHtml(draft.text) + "</textarea></label>" +
+      '<div class="dropzone" id="report-dropzone">Добавьте фото с телефона' +
+      '<input class="hidden-file" id="report-file" type="file" accept="image/jpeg,image/png,image/webp" multiple></div>' +
+      (draft.files.length
+        ? "<p>Фото: <strong>" + draft.files.map((file) => escapeHtml(file.name)).join(", ") + "</strong></p>"
+        : "") +
+      '<button type="submit" class="primary-btn">Отправить отчёт</button>' +
+      '<p class="small muted">Пока фото хранится на телефоне, с которого его отправили. Ирина и Рауф увидят его на своём телефоне после подключения общей базы.</p>' +
+      "</form>"
+    : "";
+  const list = reports.length
+    ? reports.map((report) => {
+      const stage = object.stages.find((item) => item.id === report.stageId);
+      const images = (report.photos || []).map((photo) => {
+        const url = photoUrls[photo.id];
+        return url
+          ? '<img alt="' + escapeHtml(photo.fileName) + '" src="' + escapeHtml(url) + '" style="width:100%;border-radius:12px;margin-top:8px;display:block">'
+          : '<p class="small muted">Фото «' + escapeHtml(photo.fileName) + "» нет на этом телефоне.</p>";
+      }).join("");
+      return (
+        '<article class="card">' +
+        "<h3>" + escapeHtml(stage ? stage.name : "Работа") + "</h3>" +
+        "<time>" + formatDate(report.date) + "</time>" +
+        "<p>" + escapeHtml(report.text) + "</p>" +
+        '<p class="small muted">' + escapeHtml(report.author || "Прораб") + "</p>" +
+        images +
+        (editable
+          ? '<button type="button" class="danger-btn" data-action="delete-report" data-id="' + escapeHtml(report.id) + '">Удалить отчёт</button>'
+          : "") +
+        "</article>"
+      );
+    }).join("")
+    : '<div class="card empty">Фотоотчётов пока нет. Прораб отправит первый после начала работ 26.12.2026.</div>';
+  return form + list;
+}
+
 function renderClientHome() {
   const object = currentObject();
   if (!object) return '<div class="card empty">Объект не назначен.</div>';
@@ -660,12 +697,14 @@ function renderClientHome() {
     '<section class="card">' +
     "<h2>" + escapeHtml(object.name) + "</h2>" +
     '<p class="muted">' + escapeHtml(object.address) + "</p>" +
+    '<p class="small muted">Заказчики: ' + escapeHtml(object.clientName) + " · старт " + formatDate(object.startDate) + "</p>" +
+    '<p class="small">Договор подписан' + (contractTotal(object) ? " · " + formatMoney(contractTotal(object)) : "") + "</p>" +
     '<div class="progress-ring" style="--p:' + progress + '"><span>' + progress + "%</span></div>" +
     '<p class="muted">Текущий этап: <strong>' + escapeHtml(stage.name) + "</strong> · " + stage.progress + "%</p>" +
     '<div class="bar"><i style="width:' + progress + '%"></i></div>' +
     "</section>" +
     '<div class="kpi-grid">' +
-    '<div class="kpi"><span class="muted small">Договор</span><b>' + formatMoney(contractTotal(object)) + "</b></div>" +
+    '<div class="kpi"><span class="muted small">Договор</span><b>' + (contractTotal(object) ? formatMoney(contractTotal(object)) : "подписан") + "</b></div>" +
     '<div class="kpi"><span class="muted small">Акты</span><b>' + formatMoney(sumAmount(acts)) + "</b></div>" +
     '<div class="kpi"><span class="muted small">Материалы</span><b>' + formatMoney(sumAmount(receipts)) + "</b></div>" +
     '<div class="kpi"><span class="muted small">Прораб</span><b>' + escapeHtml(object.foremanName) + "</b></div>" +
@@ -898,12 +937,14 @@ function renderApp() {
     { id: "home", label: "Главная" },
     { id: "stages", label: "Этапы" },
     { id: "schedule", label: "График" },
+    { id: "photos", label: "Фото" },
     { id: "docs", label: "Документы" }
   ];
   const foremanNav = [
-    { id: "objects", label: "Объекты" },
+    { id: "objects", label: "Объект" },
     { id: "stages", label: "Этапы" },
     { id: "schedule", label: "График" },
+    { id: "photos", label: "Фото" },
     { id: "files", label: "Файлы" }
   ];
 
@@ -915,6 +956,7 @@ function renderApp() {
     if (state.tab === "home") body = renderClientHome();
     else if (state.tab === "stages") body = renderStages(false);
     else if (state.tab === "schedule") body = renderSchedule(false);
+    else if (state.tab === "photos") body = renderPhotoReports(false);
     else body = renderClientDocs();
   } else {
     if (state.tab === "objects") {
@@ -926,6 +968,9 @@ function renderApp() {
     } else if (state.tab === "schedule") {
       setMainButton(null);
       body = renderSchedule(true);
+    } else if (state.tab === "photos") {
+      setMainButton(null);
+      body = renderPhotoReports(true);
     } else {
       setMainButton("Загрузить", submitUpload);
       body = renderUpload();
@@ -947,8 +992,10 @@ function render() {
   if (!state.role) root.innerHTML = renderLogin();
   else root.innerHTML = renderApp();
   bindDropzone();
+  bindReportDropzone();
   const input = document.getElementById("access-code");
   if (input) input.focus();
+  if (state.role && state.tab === "photos") hydrateReportPhotos();
 }
 
 function bindDropzone() {
@@ -971,6 +1018,130 @@ function bindDropzone() {
   input.addEventListener("change", () => {
     if (input.files && input.files[0]) acceptFile(input.files[0]);
   });
+}
+
+function bindReportDropzone() {
+  const zone = document.getElementById("report-dropzone");
+  const input = document.getElementById("report-file");
+  if (!zone || !input) return;
+  input.addEventListener("click", (event) => event.stopPropagation());
+  zone.addEventListener("click", () => input.click());
+  const take = (list) => {
+    const files = Array.from(list || []).filter((file) => (file.type || "").indexOf("image/") === 0);
+    if (!files.length) {
+      showToast("Нужны фотографии, не PDF.", true);
+      return;
+    }
+    const tooBig = files.find((file) => file.size > MAX_FILE_BYTES);
+    if (tooBig) {
+      showToast("Фото слишком большое: " + formatBytes(tooBig.size) + ".", true);
+      return;
+    }
+    state.reportDraft.files = state.reportDraft.files.concat(files).slice(0, 8);
+    render();
+  };
+  zone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    take(event.dataTransfer && event.dataTransfer.files);
+  });
+  zone.addEventListener("dragover", (event) => event.preventDefault());
+  input.addEventListener("change", () => take(input.files));
+}
+
+async function hydrateReportPhotos() {
+  if (hydratingPhotos || !state.data || !Array.isArray(state.data.reports)) return;
+  const missing = [];
+  state.data.reports.forEach((report) => {
+    (report.photos || []).forEach((photo) => {
+      if (!Object.prototype.hasOwnProperty.call(photoUrls, photo.id)) missing.push(photo.id);
+    });
+  });
+  if (!missing.length) return;
+  hydratingPhotos = true;
+  try {
+    for (const id of missing) {
+      const blob = await idbGet(id);
+      photoUrls[id] = blob ? URL.createObjectURL(blob) : "";
+    }
+  } catch (err) {
+    missing.forEach((id) => {
+      if (!Object.prototype.hasOwnProperty.call(photoUrls, id)) photoUrls[id] = "";
+    });
+  } finally {
+    hydratingPhotos = false;
+  }
+  render();
+}
+
+function readReportFields() {
+  const form = document.getElementById("report-form");
+  if (!form) return;
+  const date = form.querySelector('[name="date"]');
+  const stage = form.querySelector('[name="stageId"]');
+  const text = form.querySelector('[name="text"]');
+  if (date) state.reportDraft.date = date.value;
+  if (stage) state.reportDraft.stageId = stage.value;
+  if (text) state.reportDraft.text = text.value;
+}
+
+async function submitReport() {
+  readReportFields();
+  const draft = state.reportDraft;
+  const text = String(draft.text || "").trim();
+  if (!text) {
+    showToast("Напишите, какая работа сделана.", true);
+    return;
+  }
+  if (!draft.files.length) {
+    showToast("Добавьте хотя бы одно фото.", true);
+    return;
+  }
+  const bytes = draft.files.reduce((sum, file) => sum + file.size, 0);
+  if (uploadedBytes() + bytes > MAX_TOTAL_UPLOAD_BYTES) {
+    showToast("Фото не помещаются: закончилось место на телефоне.", true);
+    return;
+  }
+  const photos = [];
+  try {
+    for (const file of draft.files) {
+      const id = uid("photo");
+      await idbSet(id, file);
+      photos.push({ id: id, fileName: file.name, mime: file.type || "image/jpeg", size: file.size });
+    }
+  } catch (err) {
+    showToast("Не удалось сохранить фото на телефоне.", true);
+    return;
+  }
+  if (!Array.isArray(state.data.reports)) state.data.reports = [];
+  state.data.reports.unshift({
+    id: uid("report"),
+    objectId: state.selectedObjectId,
+    date: draft.date || todayIso(),
+    stageId: draft.stageId,
+    text: text,
+    author: state.userName || "Прораб",
+    photos: photos
+  });
+  if (!saveState()) return;
+  state.reportDraft = { date: draft.date, stageId: draft.stageId, text: "", files: [] };
+  haptic("success");
+  showToast("Фотоотчёт сохранён на этом телефоне.");
+  render();
+}
+
+async function deleteReport(id) {
+  const report = (state.data.reports || []).find((item) => item.id === id);
+  if (!report) return;
+  const ok = await confirmAction("Удалить фотоотчёт?");
+  if (!ok) return;
+  for (const photo of report.photos || []) {
+    try { await idbDel(photo.id); } catch (err) { /* ignore */ }
+    delete photoUrls[photo.id];
+  }
+  state.data.reports = state.data.reports.filter((item) => item.id !== id);
+  saveState();
+  showToast("Фотоотчёт удалён.");
+  render();
 }
 
 function acceptFile(file) {
@@ -1153,6 +1324,8 @@ function onAppClick(event) {
   const action = target.getAttribute("data-action");
   if (action === "tab") goTab(target.getAttribute("data-tab"));
   else if (action === "logout") logout();
+  else if (action === "enter") loginWithCode(target.getAttribute("data-code"));
+  else if (action === "delete-report") deleteReport(target.getAttribute("data-id"));
   else if (action === "back") popScreen();
   else if (action === "docs-tab") {
     state.docsTab = target.getAttribute("data-tab");
@@ -1192,6 +1365,11 @@ function onAppSubmit(event) {
     event.preventDefault();
     const field = event.target.querySelector("#access-code");
     loginWithCode(field ? field.value : "");
+    return;
+  }
+  if (event.target && event.target.id === "report-form") {
+    event.preventDefault();
+    submitReport();
     return;
   }
   if (event.target && event.target.id === "schedule-form") {
