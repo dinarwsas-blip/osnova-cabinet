@@ -46,7 +46,7 @@ function createDemoState() {
       {
         id: "obj-nrg",
         name: "NRG:67/2",
-        address: "ЖК Botanika Saroyi, ул. Шахриабад, 38/3",
+        address: "ЖК Botanika Saroyi, ул. Шахриобод, 38/1",
         clientName: "Ирина и Рауф",
         foremanName: "Тимур Ким",
         contractBase: 0,
@@ -802,26 +802,44 @@ function unreadCount() {
   return (state.activity || []).filter((item) => item.createdAt && (!seen || item.createdAt > seen)).length;
 }
 
-function renderNews() {
-  const items = (state.activity || []).slice(0, 10);
+function renderNewsTeaser() {
   const unread = unreadCount();
-  if (!items.length) {
-    return '<section class="card"><h2>Уведомления</h2><p class="muted small">Пока тихо. Когда прораб отправит фото, чек, акт или изменит процент, здесь появятся дата и время.</p></section>';
-  }
+  const latest = (state.activity || [])[0];
   return (
-    '<section class="card"><div class="row"><h2>Уведомления</h2>' +
-    (unread ? '<span class="badge work">' + unread + " новых</span>" : '<span class="badge done">прочитано</span>') +
+    '<section class="card">' +
+    '<div class="row"><h2>Уведомления</h2>' +
+    (unread ? '<span class="badge work">' + unread + "</span>" : '<span class="badge done">нет новых</span>') +
     "</div>" +
-    items.map((item) => {
-      const fresh = !state.seenAt || item.createdAt > state.seenAt;
-      return '<p style="margin:10px 0 0"><strong>' + escapeHtml(item.title) + "</strong>" +
-        (fresh ? ' <span class="badge work">новое</span>' : "") +
-        '<br><span class="small muted">' + formatDateTime(item.createdAt) +
-        (item.author ? " · " + escapeHtml(item.author) : "") + "</span>" +
-        (item.body ? "<br>" + escapeHtml(item.body) : "") + "</p>";
-    }).join("") +
-    (unread ? '<button type="button" class="ghost-btn" data-action="mark-seen" style="margin-top:12px">Отметить прочитанным</button>' : "") +
+    '<p class="small muted">' + (latest
+      ? escapeHtml(latest.title) + " · " + formatDateTime(latest.createdAt)
+      : "Пока тихо. Новые файлы и изменения появятся здесь.") + "</p>" +
+    '<button type="button" class="ghost-btn" data-action="open-news">Открыть уведомления</button>' +
     "</section>"
+  );
+}
+
+function renderNewsScreen() {
+  const items = state.activity || [];
+  const unread = unreadCount();
+  setMainButton(null);
+  setBackButton(true, popScreen);
+  const list = items.length
+    ? items.map((item) => {
+      const fresh = !state.seenAt || item.createdAt > state.seenAt;
+      return '<article class="card" style="margin-bottom:10px"><strong>' + escapeHtml(item.title) + "</strong>" +
+        (fresh ? ' <span class="badge work">новое</span>' : "") +
+        '<p class="small muted">' + formatDateTime(item.createdAt) +
+        (item.author ? " · " + escapeHtml(item.author) : "") + "</p>" +
+        (item.body ? "<p>" + escapeHtml(item.body) + "</p>" : "") +
+        "</article>";
+    }).join("")
+    : '<div class="card empty">Пока тихо. Когда прораб отправит файл или изменит процент, запись появится здесь.</div>';
+  return (
+    '<div class="' + screenClass(false) + '" style="padding-bottom:24px">' +
+    headerHtml("Уведомления") +
+    (unread ? '<button type="button" class="ghost-btn" data-action="mark-seen" style="margin-bottom:12px">Отметить прочитанным</button>' : "") +
+    list +
+    "</div>"
   );
 }
 
@@ -829,7 +847,7 @@ function renderCamera() {
   const object = currentObject();
   const stream = String(CAMERA.streamUrl || "").trim();
   const shot = String(CAMERA.snapshotUrl || "").trim();
-  let view = '<div class="card empty">Камера ещё не установлена. Когда её поставят в квартире, здесь появится изображение с объекта.</div>';
+  let view = '<div class="card empty">Видеонаблюдение ещё не подключено. Когда камеру поставят в квартире, здесь появится изображение с объекта.</div>';
   if (stream) {
     const file = /\.(m3u8|mp4)(\?|$)/i.test(stream);
     view = file
@@ -840,8 +858,8 @@ function renderCamera() {
       '<button type="button" class="ghost-btn" data-action="refresh-camera" style="margin-top:12px">Обновить снимок</button>';
   }
   return (
-    '<h2 class="section-title">Камера</h2>' +
-    '<p class="muted small">ЖК Botanika Saroyi · ул. Шахриабад, 38/3</p>' +
+    '<h2 class="section-title">Видеонаблюдение</h2>' +
+    '<p class="muted small">ЖК Botanika Saroyi · ул. Шахриобод, 38/1</p>' +
     (object ? '<p class="small muted" style="margin-top:-6px">' + escapeHtml(object.name) + "</p>" : "") +
     view
   );
@@ -855,11 +873,11 @@ function renderClientHome() {
   const acts = docsFor(object.id, "act");
   const receipts = docsFor(object.id, "receipt");
   return (
-    renderNews() +
+    renderNewsTeaser() +
     '<section class="card">' +
     "<h2>" + escapeHtml(object.name) + "</h2>" +
     '<p class="muted">ЖК Botanika Saroyi</p>' +
-    '<p class="muted">ул. Шахриабад, 38/3</p>' +
+    '<p class="muted">ул. Шахриобод, 38/1</p>' +
     '<p class="small muted">Заказчики: ' + escapeHtml(object.clientName) + " · старт " + formatDate(object.startDate) + "</p>" +
     '<p class="small">Договор подписан' + (contractTotal(object) ? " · " + formatMoney(contractTotal(object)) : "") + "</p>" +
     '<div class="progress-ring" style="--p:' + progress + '"><span>' + progress + "%</span></div>" +
@@ -871,9 +889,9 @@ function renderClientHome() {
     '<div class="kpi"><span class="muted small">Акты</span><b>' + formatMoney(sumAmount(acts)) + "</b></div>" +
     '<div class="kpi"><span class="muted small">Материалы</span><b>' + formatMoney(sumAmount(receipts)) + "</b></div>" +
     '<div class="kpi"><span class="muted small">Прораб</span><b>' + escapeHtml(object.foremanName) + "</b></div>" +
-    "</div>" +
-    '<button type="button" class="ghost-btn" data-action="tab" data-tab="photos" style="margin-top:12px">Фотоотчёты</button>' +
-    '<button type="button" class="ghost-btn" data-action="tab" data-tab="camera" style="margin-top:8px">Камера</button>'
+    '<button type="button" class="kpi" data-action="tab" data-tab="photos" style="border:0;width:100%;text-align:left;color:inherit;min-height:92px"><span class="muted small">Смотреть</span><b>Фотоотчёты</b></button>' +
+    '<button type="button" class="kpi" data-action="tab" data-tab="camera" style="border:0;width:100%;text-align:left;color:inherit;min-height:92px"><span class="muted small">Смотреть</span><b>Видеонаблюдение</b></button>' +
+    "</div>"
   );
 }
 
@@ -954,7 +972,7 @@ function renderClientDocs() {
 
 function renderForemanObjects() {
   return (
-    '<button type="button" class="ghost-btn" data-action="tab" data-tab="camera" style="margin-bottom:12px">Камера на объекте</button>' +
+    '<button type="button" class="ghost-btn" data-action="tab" data-tab="camera" style="margin-bottom:12px">Видеонаблюдение</button>' +
     visibleObjects().map((object) => {
     const progress = overallProgress(object);
     return (
@@ -1082,6 +1100,7 @@ function renderDocScreen(doc) {
 
 function renderApp() {
   const nested = state.stack[state.stack.length - 1];
+  if (nested && nested.name === "news") return renderNewsScreen();
   if (nested && nested.name === "schedule-form") return renderScheduleForm();
   if (nested && nested.name === "doc") {
     const doc = state.data.documents.find((item) => item.id === nested.id);
@@ -1685,6 +1704,7 @@ function onAppClick(event) {
     if (docs) state.docsTab = docs;
     goTab(target.getAttribute("data-tab"));
   } else if (action === "logout") logout();
+  else if (action === "open-news") pushScreen({ name: "news" });
   else if (action === "refresh-camera") render();
   else if (action === "mark-seen") {
     state.seenAt = new Date().toISOString();
@@ -1809,7 +1829,7 @@ async function logActivity(kind, title, body) {
 }
 
 async function loadActivity() {
-  const response = await fetch(SUPABASE_URL + "/rest/v1/activity_log?kind=neq.state&select=*&order=created_at.desc&limit=30", {
+  const response = await fetch(SUPABASE_URL + "/rest/v1/activity_log?kind=neq.state&select=*&order=created_at.desc&limit=60", {
     headers: sbHeaders()
   });
   if (!response.ok) return false;
@@ -1907,7 +1927,7 @@ async function loadProjectState() {
 function boot() {
   state.data = loadState();
   const nrg = (state.data.objects || []).find((item) => item.id === "obj-nrg");
-  if (nrg) nrg.address = "ЖК Botanika Saroyi, ул. Шахриабад, 38/3";
+  if (nrg) nrg.address = "ЖК Botanika Saroyi, ул. Шахриобод, 38/1";
   resolveSession();
   if (state.role) {
     state.tab = state.role === "foreman" ? "objects" : "home";
