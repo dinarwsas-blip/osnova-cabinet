@@ -12,7 +12,8 @@ const ACCESS_CODES = {
   "rauf": { role: "client", name: "Рауф", objectIds: ["obj-nrg"] }
 };
 
-const STORAGE_KEY = "osnova-mini-app-v2";
+const SUPABASE_URL = "https://hwwqgiggybsxasuhjmzw.supabase.co";
+const SUPABASE_KEY = "sb_publishable_5mWuLwARnlRBc6JLX9XEkw_pJovtVxy";
 const ACCESS_CODE_KEY = "osnova-access-code";
 const DB_NAME = "osnova-mini-app";
 const DB_STORE = "files";
@@ -689,7 +690,7 @@ function renderPhotoReports(editable) {
     ? reports.map((report) => {
       const stage = object.stages.find((item) => item.id === report.stageId);
       const images = (report.photos || []).map((photo) => {
-        const url = photoUrls[photo.id];
+        const url = photo.url || photoUrls[photo.id];
         return url
           ? '<img alt="' + escapeHtml(photo.fileName) + '" src="' + escapeHtml(url) + '" style="width:100%;border-radius:12px;margin-top:8px;display:block">'
           : '<p class="small muted">Фото «' + escapeHtml(photo.fileName) + "» нет на этом телефоне.</p>";
@@ -1006,6 +1007,8 @@ function renderApp() {
   );
 }
 
+let cloudStamp = 0;
+
 function render() {
   const root = document.getElementById("app");
   if (!state.role) root.innerHTML = renderLogin();
@@ -1014,7 +1017,16 @@ function render() {
   bindReportDropzone();
   const input = document.getElementById("access-code");
   if (input) input.focus();
-  if (state.role && state.tab === "photos") hydrateReportPhotos();
+  if (state.role && state.tab === "photos") {
+    hydrateReportPhotos();
+    const now = Date.now();
+    if (now - cloudStamp > 8000) {
+      cloudStamp = now;
+      loadCloudReports().then((ok) => {
+        if (ok && state.tab === "photos") render();
+      }).catch(() => {});
+    }
+  }
 }
 
 function bindDropzone() {
@@ -1072,7 +1084,8 @@ async function hydrateReportPhotos() {
   const missing = [];
   state.data.reports.forEach((report) => {
     (report.photos || []).forEach((photo) => {
-      if (!Object.prototype.hasOwnProperty.call(photoUrls, photo.id)) missing.push(photo.id);
+      if (photo.url || Object.prototype.hasOwnProperty.call(photoUrls, photo.id)) return;
+      missing.push(photo.id);
     });
   });
   if (!missing.length) return;
@@ -1103,6 +1116,68 @@ function readReportFields() {
   if (text) state.reportDraft.text = text.value;
 }
 
+function sbHeaders(extra) {
+  return Object.assign({
+    apikey: SUPABASE_KEY,
+    Authorization: "Bearer " + SUPABASE_KEY
+  }, extra || {});
+}
+
+function fileExt(name) {
+  const match = String(name || "").match(/\.([a-zA-Z0-9]+)$/);
+  return match ? match[1].toLowerCase() : "jpg";
+}
+
+function reportFromRow(row) {
+  return {
+    id: row.id,
+    objectId: row.object_id,
+    date: row.report_date,
+    stageId: row.stage_id,
+    text: row.body,
+    author: row.author,
+    photos: Array.isArray(row.photos) ? row.photos : [],
+    cloud: true
+  };
+}
+
+async function loadCloudReports() {
+  const response = await fetch(SUPABASE_URL + "/rest/v1/photo_reports?select=*&order=created_at.desc", {
+    headers: sbHeaders()
+  });
+  if (!response.ok) return false;
+  const rows = await response.json();
+  if (!Array.isArray(rows)) return false;
+  state.data.reports = rows.map(reportFromRow);
+  saveState();
+  return true;
+}
+
+async function uploadReportFile(file) {
+  const id = uid("photo");
+  const path = id + "." + fileExt(file.name);
+  const response = await fetch(SUPABASE_URL + "/storage/v1/object/reports/" + path, {
+    method: "POST",
+    headers: sbHeaders({
+      "Content-Type": file.type || "image/jpeg",
+      "x-upsert": "true"
+    }),
+    body: file
+  });
+  if (!response.ok) {
+    const details = await response.text();
+    throw new Error(details || "Не удалось отправить фото");
+  }
+  return {
+    id: id,
+    fileName: file.name,
+    mime: file.type || "image/jpeg",
+    size: file.size,
+    path: path,
+    url: SUPABASE_URL + "/storage/v1/object/public/reports/" + path
+  };
+}
+
 async function submitReport() {
   readReportFields();
   const draft = state.reportDraft;
@@ -1115,36 +1190,39 @@ async function submitReport() {
     showToast("Добавьте хотя бы одно фото.", true);
     return;
   }
-  const bytes = draft.files.reduce((sum, file) => sum + file.size, 0);
-  if (uploadedBytes() + bytes > MAX_TOTAL_UPLOAD_BYTES) {
-    showToast("Фото не помещаются: закончилось место на телефоне.", true);
+  const tooBig = draft.files.find((file) => file.size > MAX_FILE_BYTES);
+  if (tooBig) {
+    showToast("Фото слишком большое: " + formatBytes(tooBig.size) + ".", true);
     return;
   }
   const photos = [];
   try {
-    for (const file of draft.files) {
-      const id = uid("photo");
-      await idbSet(id, file);
-      photos.push({ id: id, fileName: file.name, mime: file.type || "image/jpeg", size: file.size });
-    }
+    for (const file of draft.files) photos.push(await uploadReportFile(file));
+    const report = {
+      id: uid("report"),
+      object_id: state.selectedObjectId,
+      report_date: draft.date || todayIso(),
+      stage_id: draft.stageId,
+      body: text,
+      author: state.userName || "Прораб",
+      photos: photos
+    };
+    const response = await fetch(SUPABASE_URL + "/rest/v1/photo_reports", {
+      method: "POST",
+      headers: sbHeaders({ "Content-Type": "application/json", Prefer: "return=minimal" }),
+      body: JSON.stringify(report)
+    });
+    if (!response.ok) throw new Error(await response.text());
+    if (!Array.isArray(state.data.reports)) state.data.reports = [];
+    state.data.reports.unshift(reportFromRow(report));
+    saveState();
   } catch (err) {
-    showToast("Не удалось сохранить фото на телефоне.", true);
+    showToast("Не удалось сохранить фото в общую базу. Проверьте, что в Supabase выполнена настройка хранилища.", true);
     return;
   }
-  if (!Array.isArray(state.data.reports)) state.data.reports = [];
-  state.data.reports.unshift({
-    id: uid("report"),
-    objectId: state.selectedObjectId,
-    date: draft.date || todayIso(),
-    stageId: draft.stageId,
-    text: text,
-    author: state.userName || "Прораб",
-    photos: photos
-  });
-  if (!saveState()) return;
   state.reportDraft = { date: draft.date, stageId: draft.stageId, text: "", files: [] };
   haptic("success");
-  showToast("Фотоотчёт сохранён на этом телефоне.");
+  showToast("Фотоотчёт отправлен. Заказчик его увидит.");
   render();
 }
 
@@ -1153,9 +1231,23 @@ async function deleteReport(id) {
   if (!report) return;
   const ok = await confirmAction("Удалить фотоотчёт?");
   if (!ok) return;
-  for (const photo of report.photos || []) {
-    try { await idbDel(photo.id); } catch (err) { /* ignore */ }
-    delete photoUrls[photo.id];
+  try {
+    const response = await fetch(SUPABASE_URL + "/rest/v1/photo_reports?id=eq." + encodeURIComponent(id), {
+      method: "DELETE",
+      headers: sbHeaders()
+    });
+    if (!response.ok) throw new Error(await response.text());
+    const paths = (report.photos || []).map((photo) => photo.path).filter(Boolean);
+    if (paths.length) {
+      await fetch(SUPABASE_URL + "/storage/v1/object/reports", {
+        method: "DELETE",
+        headers: sbHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ prefixes: paths })
+      });
+    }
+  } catch (err) {
+    showToast("Не удалось удалить отчёт из общей базы.", true);
+    return;
   }
   state.data.reports = state.data.reports.filter((item) => item.id !== id);
   saveState();
@@ -1435,6 +1527,9 @@ function boot() {
   root.addEventListener("change", onAppInput);
   root.addEventListener("submit", onAppSubmit);
   render();
+  loadCloudReports().then(() => {
+    if (state.role) render();
+  }).catch(() => {});
 }
 
 document.addEventListener("DOMContentLoaded", boot);
