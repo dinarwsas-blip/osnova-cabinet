@@ -40,7 +40,7 @@ function createDemoState() {
       {
         id: "obj-nrg",
         name: "NRG:67/2",
-        address: "Квартира, проект NRG:67/2",
+        address: "ЖК Botanika Saroyi, ул. Шахриабад, 38/3",
         clientName: "Ирина и Рауф",
         foremanName: "Тимур Ким",
         contractBase: 0,
@@ -607,8 +607,8 @@ function logout() {
 function logoMark(size) {
   return (
     '<svg width="' + size + '" height="' + size + '" viewBox="0 0 64 64" aria-label="ОСНОВА" style="width:' + size +
-    'px;height:' + size + 'px;border-radius:12px;display:block;flex:0 0 auto;background:#1a2a40">' +
-    '<rect width="64" height="64" rx="12" fill="#1a2a40"/>' +
+    'px;height:' + size + 'px;border-radius:12px;display:block;flex:0 0 auto;background:#243547">' +
+    '<rect width="64" height="64" rx="12" fill="#243547"/>' +
     '<rect x="10" y="10" width="18" height="18" rx="2" fill="#ffffff"/>' +
     '<rect x="36" y="10" width="18" height="18" rx="2" fill="#ffffff"/>' +
     '<rect x="10" y="36" width="18" height="18" rx="2" fill="#ffffff"/>' +
@@ -626,6 +626,7 @@ function headerHtml(subtitle) {
     back +
     '<div class="brand"><p class="brand-name">ОСНОВА</p>' +
     '<p class="brand-sub" style="white-space:normal">Московская строительная компания</p>' +
+    '<p class="brand-sub" style="white-space:normal">ЖК Botanika Saroyi · ул. Шахриабад, 38/3</p>' +
     (subtitle ? '<p class="brand-sub">' + escapeHtml(subtitle) + "</p>" : "") +
     "</div></header>"
   );
@@ -1771,13 +1772,13 @@ async function logActivity(kind, title, body) {
 }
 
 async function loadActivity() {
-  const response = await fetch(SUPABASE_URL + "/rest/v1/activity_log?select=*&order=created_at.desc&limit=30", {
+  const response = await fetch(SUPABASE_URL + "/rest/v1/activity_log?kind=neq.state&select=*&order=created_at.desc&limit=30", {
     headers: sbHeaders()
   });
   if (!response.ok) return false;
   const rows = await response.json();
   if (!Array.isArray(rows)) return false;
-  state.activity = rows.map((row) => ({
+  state.activity = rows.filter((row) => row.kind !== "state").map((row) => ({
     id: row.id,
     kind: row.kind,
     title: row.title,
@@ -1793,16 +1794,21 @@ async function saveProjectState() {
   if (!object) return false;
   const schedule = (state.data.schedule || []).filter((item) => item.objectId === object.id);
   try {
-    const response = await fetch(SUPABASE_URL + "/rest/v1/project_state", {
+    const response = await fetch(SUPABASE_URL + "/rest/v1/activity_log", {
       method: "POST",
-      headers: sbHeaders({
-        "Content-Type": "application/json",
-        Prefer: "resolution=merge-duplicates,return=minimal"
-      }),
+      headers: sbHeaders({ "Content-Type": "application/json", Prefer: "return=minimal" }),
       body: JSON.stringify({
+        id: uid("state"),
         object_id: object.id,
-        stages: object.stages,
-        schedule: schedule
+        kind: "state",
+        title: "Состояние объекта",
+        body: JSON.stringify({
+          stages: object.stages,
+          schedule: schedule,
+          contractBase: Number(object.contractBase) || 0,
+          addendum: Number(object.addendum) || 0
+        }),
+        author: state.userName || ""
       })
     });
     if (!response.ok) throw new Error(await response.text());
@@ -1817,12 +1823,9 @@ async function saveProjectState() {
     if (changes.length) await logActivity("progress", "Изменён процент работ", changes.join("; "));
     return true;
   } catch (err) {
-    const text = String(err && err.message || "");
     if (!projectTold) {
       projectTold = true;
-      showToast(/project_state|PGRST205|42P01/i.test(text)
-        ? "Ход работ не сохранился: в Supabase ещё нет таблицы project_state. Выполните SQL из чата."
-        : "Ход работ не удалось записать в общую базу.", true);
+      showToast("Ход работ не удалось записать в общую базу. Проверьте интернет.", true);
     }
     return false;
   }
@@ -1834,29 +1837,40 @@ function scheduleProjectSave() {
 }
 
 async function loadProjectState() {
-  const response = await fetch(SUPABASE_URL + "/rest/v1/project_state?select=*", {
+  const response = await fetch(SUPABASE_URL + "/rest/v1/activity_log?kind=eq.state&select=object_id,body&order=created_at.desc&limit=20", {
     headers: sbHeaders()
   });
   if (!response.ok) return false;
   const rows = await response.json();
   if (!Array.isArray(rows)) return false;
+  const seen = {};
   rows.forEach((row) => {
+    if (!row || seen[row.object_id]) return;
+    seen[row.object_id] = true;
+    let payload = null;
+    try { payload = JSON.parse(row.body || ""); } catch (err) { payload = null; }
+    if (!payload) return;
     const object = (state.data.objects || []).find((item) => item.id === row.object_id);
-    if (object && Array.isArray(row.stages) && row.stages.length) {
-      object.stages = row.stages;
-      row.stages.forEach((stage) => { lastLoggedProgress[stage.id] = stage.progress; });
+    if (!object) return;
+    if (Array.isArray(payload.stages) && payload.stages.length) {
+      object.stages = payload.stages;
+      payload.stages.forEach((stage) => { lastLoggedProgress[stage.id] = stage.progress; });
     }
-    if (object && Array.isArray(row.schedule)) {
+    if (Array.isArray(payload.schedule)) {
       state.data.schedule = (state.data.schedule || [])
         .filter((item) => item.objectId !== row.object_id)
-        .concat(row.schedule);
+        .concat(payload.schedule);
     }
+    if (payload.contractBase != null) object.contractBase = Number(payload.contractBase) || 0;
+    if (payload.addendum != null) object.addendum = Number(payload.addendum) || 0;
   });
   return true;
 }
 
 function boot() {
   state.data = loadState();
+  const nrg = (state.data.objects || []).find((item) => item.id === "obj-nrg");
+  if (nrg) nrg.address = "ЖК Botanika Saroyi, ул. Шахриабад, 38/3";
   resolveSession();
   if (state.role) {
     state.tab = state.role === "foreman" ? "objects" : "home";
