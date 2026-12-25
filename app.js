@@ -921,8 +921,7 @@ function renderUpload() {
     '<div class="dropzone" id="dropzone">Перетащите файл сюда или нажмите, чтобы выбрать PDF или фото' +
     '<input class="hidden-file" id="file-input" type="file" accept=".pdf,image/jpeg,image/png,image/webp,application/pdf"></div>' +
     (draft.file ? '<p>Выбран файл: <strong>' + escapeHtml(draft.file.name) + "</strong> · " + formatBytes(draft.file.size) + "</p>" : "") +
-    '<p class="small muted">Лимит файла: ' + formatBytes(MAX_FILE_BYTES) + ". Занято загрузками: " +
-    formatBytes(uploadedBytes()) + " из " + formatBytes(MAX_TOTAL_UPLOAD_BYTES) + ".</p>" +
+    '<p class="small muted">Лимит файла: ' + formatBytes(MAX_FILE_BYTES) + ". Чек сохранится в общей базе, заказчик увидит его у себя.</p>" +
     "</div>" +
     (ui.mainButtonVisible
       ? ""
@@ -1227,6 +1226,34 @@ function reportFromRow(row) {
   };
 }
 
+function docFromRow(row) {
+  return {
+    id: row.id,
+    objectId: row.object_id || row.objectId,
+    type: row.doc_type || row.type,
+    title: row.title,
+    date: String(row.doc_date || row.date || "").slice(0, 10),
+    amount: Number(row.amount) || 0,
+    fileName: row.file_name || row.fileName,
+    mime: row.mime || "",
+    staticPath: row.url || row.staticPath || "",
+    size: Number(row.size) || 0,
+    path: row.path || "",
+    cloud: true
+  };
+}
+
+async function loadCloudDocuments() {
+  const response = await fetch(SUPABASE_URL + "/rest/v1/cabinet_documents?select=*&order=created_at.desc", {
+    headers: sbHeaders()
+  });
+  if (!response.ok) return false;
+  const rows = await response.json();
+  if (!Array.isArray(rows)) return false;
+  state.data.documents = rows.map(docFromRow);
+  return true;
+}
+
 async function loadCloudReports() {
   const response = await fetch(SUPABASE_URL + "/rest/v1/photo_reports?select=*&order=created_at.desc", {
     headers: sbHeaders()
@@ -1383,44 +1410,52 @@ async function submitUpload() {
     showToast("Файл не помещается: превышен лимит " + formatBytes(MAX_FILE_BYTES) + ".", true);
     return;
   }
-  if (uploadedBytes() + file.size > MAX_TOTAL_UPLOAD_BYTES) {
-    showToast("Файл не помещается: закончилось место в хранилище устройства. Удалите старые загрузки.", true);
-    return;
-  }
   const id = uid("doc");
+  const path = "docs/" + id + "." + fileExt(file.name);
+  const mime = file.type || "application/octet-stream";
   try {
-    await idbSet(id, file);
+    const upload = await fetch(SUPABASE_URL + "/storage/v1/object/reports/" + encodeURI(path), {
+      method: "POST",
+      headers: sbHeaders({ "Content-Type": mime }),
+      body: file
+    });
+    if (!upload.ok) throw new Error(await upload.text());
+    const url = SUPABASE_URL + "/storage/v1/object/public/reports/" + path.split("/").map(encodeURIComponent).join("/");
+    const row = {
+      id: id,
+      object_id: draft.objectId,
+      doc_type: draft.type,
+      title: title,
+      doc_date: new Date().toISOString().slice(0, 10),
+      amount: Number(draft.amount) || 0,
+      file_name: file.name,
+      mime: mime,
+      size: file.size,
+      path: path,
+      url: url
+    };
+    const response = await fetch(SUPABASE_URL + "/rest/v1/cabinet_documents", {
+      method: "POST",
+      headers: sbHeaders({ "Content-Type": "application/json", Prefer: "return=minimal" }),
+      body: JSON.stringify(row)
+    });
+    if (!response.ok) throw new Error(await response.text());
+    state.data.documents.unshift(docFromRow(row));
   } catch (err) {
-    const quota = err && (err.name === "QuotaExceededError" || err.code === 22);
-    showToast(quota
-      ? "Файл не помещается в хранилище устройства. Удалите старые файлы или выберите файл меньшего размера."
-      : "Не удалось сохранить файл на устройстве.", true);
-    return;
-  }
-  state.data.documents.unshift({
-    id: id,
-    objectId: draft.objectId,
-    type: draft.type,
-    title: title,
-    date: new Date().toISOString().slice(0, 10),
-    amount: Number(draft.amount) || 0,
-    fileName: file.name,
-    mime: file.type || "application/octet-stream",
-    staticPath: "",
-    size: file.size
-  });
-  if (!saveState()) {
-    await idbDel(id);
-    state.data.documents.shift();
+    const text = String(err && err.message || "");
+    const missing = /cabinet_documents|PGRST205|42P01/i.test(text);
+    showToast(missing
+      ? "Чек не сохранился: в Supabase ещё нет таблицы документов. Сначала выполните SQL из чата."
+      : "Не удалось сохранить чек в общую базу.", true);
     return;
   }
   state.uploadDraft = { objectId: draft.objectId, type: "act", title: "", amount: "", file: null };
   haptic("success");
-  showToast("Файл загружен и доступен заказчику на этом устройстве.");
+  showToast("Чек сохранён. Заказчик увидит его в кабинете.");
   render();
 }
 
-function saveScheduleForm() {
+async function saveScheduleForm() {
   const form = document.getElementById("schedule-form");
   if (!form) return;
   const data = new FormData(form);
@@ -1451,7 +1486,9 @@ function saveScheduleForm() {
   } else {
     state.data.schedule.push(Object.assign({ id: uid("sch") }, payload));
   }
-  if (!saveState()) return;
+  if (!saveState(true)) { /* график всё равно пишем в общую базу */ }
+  const saved = await saveProjectState();
+  if (!saved) return;
   haptic("success");
   showToast("График сохранён.");
   popScreen();
@@ -1473,11 +1510,29 @@ async function deleteDocument(id) {
   if (!doc) return;
   const ok = await confirmAction("Удалить файл «" + doc.fileName + "»?");
   if (!ok) return;
-  state.data.documents = state.data.documents.filter((item) => item.id !== id);
-  if (!doc.staticPath) {
-    try { await idbDel(id); } catch (err) { /* metadata already removed */ }
+  if (doc.cloud || doc.staticPath) {
+    try {
+      const response = await fetch(SUPABASE_URL + "/rest/v1/cabinet_documents?id=eq." + encodeURIComponent(id), {
+        method: "DELETE",
+        headers: sbHeaders()
+      });
+      if (!response.ok) throw new Error(await response.text());
+      if (doc.path) {
+        await fetch(SUPABASE_URL + "/storage/v1/object/reports", {
+          method: "DELETE",
+          headers: sbHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ prefixes: [doc.path] })
+        });
+      }
+    } catch (err) {
+      showToast("Не удалось удалить файл из общей базы.", true);
+      return;
+    }
+  } else {
+    try { await idbDel(id); } catch (err) { /* локальной копии уже нет */ }
   }
-  saveState();
+  state.data.documents = state.data.documents.filter((item) => item.id !== id);
+  saveState(true);
   showToast("Файл удалён.");
   if (state.stack.length) popScreen();
   else render();
@@ -1489,7 +1544,8 @@ async function deleteSchedule() {
   const ok = await confirmAction("Удалить работу «" + item.title + "»?");
   if (!ok) return;
   state.data.schedule = state.data.schedule.filter((entry) => entry.id !== item.id);
-  saveState();
+  saveState(true);
+  await saveProjectState();
   showToast("Работа удалена из графика.");
   popScreen();
 }
@@ -1501,6 +1557,7 @@ function onProgressInput(stageId, value) {
   if (!stage) return;
   stage.progress = Math.max(0, Math.min(100, Number(value) || 0));
   saveState(true);
+  scheduleProjectSave();
   const label = document.querySelector('[data-stage="' + stageId + '"]');
   const card = label && label.closest(".stage-item");
   if (card) {
@@ -1612,6 +1669,64 @@ function resolveSession() {
   state.objectIds = profile.objectIds.slice();
 }
 
+let projectSaveTimer = null;
+let projectTold = false;
+
+async function saveProjectState() {
+  const object = currentObject();
+  if (!object) return false;
+  const schedule = (state.data.schedule || []).filter((item) => item.objectId === object.id);
+  try {
+    const response = await fetch(SUPABASE_URL + "/rest/v1/project_state", {
+      method: "POST",
+      headers: sbHeaders({
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal"
+      }),
+      body: JSON.stringify({
+        object_id: object.id,
+        stages: object.stages,
+        schedule: schedule
+      })
+    });
+    if (!response.ok) throw new Error(await response.text());
+    return true;
+  } catch (err) {
+    const text = String(err && err.message || "");
+    if (!projectTold) {
+      projectTold = true;
+      showToast(/project_state|PGRST205|42P01/i.test(text)
+        ? "Ход работ не сохранился: в Supabase ещё нет таблицы project_state. Выполните SQL из чата."
+        : "Ход работ не удалось записать в общую базу.", true);
+    }
+    return false;
+  }
+}
+
+function scheduleProjectSave() {
+  clearTimeout(projectSaveTimer);
+  projectSaveTimer = setTimeout(saveProjectState, 700);
+}
+
+async function loadProjectState() {
+  const response = await fetch(SUPABASE_URL + "/rest/v1/project_state?select=*", {
+    headers: sbHeaders()
+  });
+  if (!response.ok) return false;
+  const rows = await response.json();
+  if (!Array.isArray(rows)) return false;
+  rows.forEach((row) => {
+    const object = (state.data.objects || []).find((item) => item.id === row.object_id);
+    if (object && Array.isArray(row.stages) && row.stages.length) object.stages = row.stages;
+    if (object && Array.isArray(row.schedule)) {
+      state.data.schedule = (state.data.schedule || [])
+        .filter((item) => item.objectId !== row.object_id)
+        .concat(row.schedule);
+    }
+  });
+  return true;
+}
+
 function boot() {
   state.data = loadState();
   resolveSession();
@@ -1627,9 +1742,13 @@ function boot() {
   root.addEventListener("submit", onAppSubmit);
   render();
   loadRate().then(() => { if (state.role) render(); });
-  loadCloudReports().then(() => {
+  Promise.all([
+    loadCloudReports().catch(() => false),
+    loadCloudDocuments().catch(() => false),
+    loadProjectState().catch(() => false)
+  ]).then(() => {
     if (state.role) render();
-  }).catch(() => {});
+  });
 }
 
 document.addEventListener("DOMContentLoaded", boot);
