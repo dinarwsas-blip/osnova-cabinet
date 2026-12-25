@@ -18,6 +18,7 @@ const ACCESS_CODE_KEY = "osnova-access-code";
 const DB_NAME = "osnova-mini-app";
 const DB_STORE = "files";
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 const MAX_TOTAL_UPLOAD_BYTES = 40 * 1024 * 1024;
 
 const DOC_TYPES = {
@@ -240,12 +241,25 @@ function loadState() {
   return createDemoState();
 }
 
-function saveState() {
+let quotaTold = false;
+
+function saveState(silent) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+    localStorage.removeItem("osnova-mini-app-v1");
+    const copy = {
+      objects: state.data.objects || [],
+      documents: state.data.documents || [],
+      schedule: state.data.schedule || [],
+      reports: []
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(copy));
     return true;
   } catch (err) {
-    showToast("Не удалось сохранить изменения: хранилище устройства заполнено.", true);
+    try { localStorage.removeItem(STORAGE_KEY); } catch (ignore) { /* старая копия только мешала */ }
+    if (!silent && !quotaTold) {
+      quotaTold = true;
+      showToast("Телефон не сохранил локальную копию. Фотоотчёты остаются в общей базе.", true);
+    }
     return false;
   }
 }
@@ -677,13 +691,13 @@ function renderPhotoReports(editable) {
       "</select></label>" +
       '<label class="field">Что сделано<textarea name="text" maxlength="500" placeholder="Коротко: какая работа и что видно на фото">' +
       escapeHtml(draft.text) + "</textarea></label>" +
-      '<div class="dropzone" id="report-dropzone">Добавьте фото с телефона' +
-      '<input class="hidden-file" id="report-file" type="file" accept="image/jpeg,image/png,image/webp" multiple></div>' +
+      '<div class="dropzone" id="report-dropzone">Добавьте фото или видео с телефона' +
+      '<input class="hidden-file" id="report-file" type="file" accept="image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" multiple></div>' +
       (draft.files.length
         ? "<p>Фото: <strong>" + draft.files.map((file) => escapeHtml(file.name)).join(", ") + "</strong></p>"
         : "") +
       '<button type="submit" class="primary-btn">Отправить отчёт</button>' +
-      '<p class="small muted">Пока фото хранится на телефоне, с которого его отправили. Ирина и Рауф увидят его на своём телефоне после подключения общей базы.</p>' +
+      '<p class="small muted">Фото до 8 МБ, видео до 500 МБ. Пока проект бесплатный, Supabase принимает файл не больше 50 МБ. Длинные ролики заработают после оплаты и увеличения лимита в Storage.</p>' +
       "</form>"
     : "";
   const list = reports.length
@@ -691,9 +705,11 @@ function renderPhotoReports(editable) {
       const stage = object.stages.find((item) => item.id === report.stageId);
       const images = (report.photos || []).map((photo) => {
         const url = photo.url || photoUrls[photo.id];
-        return url
-          ? '<img alt="' + escapeHtml(photo.fileName) + '" src="' + escapeHtml(url) + '" style="width:100%;border-radius:12px;margin-top:8px;display:block">'
-          : '<p class="small muted">Фото «' + escapeHtml(photo.fileName) + "» нет на этом телефоне.</p>";
+        const video = isVideoFile(photo.mime, photo.fileName);
+        if (!url) return '<p class="small muted">Файл «' + escapeHtml(photo.fileName) + "» пока недоступен.</p>";
+        return video
+          ? '<video controls playsinline preload="metadata" src="' + escapeHtml(url) + '" style="width:100%;border-radius:12px;margin-top:8px;display:block;background:#0f1824"></video>'
+          : '<img alt="' + escapeHtml(photo.fileName) + '" src="' + escapeHtml(url) + '" style="width:100%;border-radius:12px;margin-top:8px;display:block">';
       }).join("");
       return (
         '<article class="card">' +
@@ -1058,14 +1074,14 @@ function bindReportDropzone() {
   input.addEventListener("click", (event) => event.stopPropagation());
   zone.addEventListener("click", () => input.click());
   const take = (list) => {
-    const files = Array.from(list || []).filter((file) => (file.type || "").indexOf("image/") === 0);
+    const files = Array.from(list || []).filter(isReportMedia);
     if (!files.length) {
-      showToast("Нужны фотографии, не PDF.", true);
+      showToast("Нужны фото или видео.", true);
       return;
     }
-    const tooBig = files.find((file) => file.size > MAX_FILE_BYTES);
+    const tooBig = files.find((file) => file.size > mediaLimit(file));
     if (tooBig) {
-      showToast("Фото слишком большое: " + formatBytes(tooBig.size) + ".", true);
+      showToast((isVideoFile(tooBig.type, tooBig.name) ? "Видео" : "Фото") + " слишком большое: " + formatBytes(tooBig.size) + ". Лимит " + formatBytes(mediaLimit(tooBig)) + ".", true);
       return;
     }
     state.reportDraft.files = state.reportDraft.files.concat(files).slice(0, 8);
@@ -1128,6 +1144,22 @@ function fileExt(name) {
   return match ? match[1].toLowerCase() : "jpg";
 }
 
+function isVideoFile(mime, name) {
+  const type = String(mime || "");
+  const fileName = String(name || "").toLowerCase();
+  return type.indexOf("video/") === 0 || /\.(mp4|mov|webm|m4v)$/.test(fileName);
+}
+
+function isReportMedia(file) {
+  const type = file.type || "";
+  const name = String(file.name || "").toLowerCase();
+  return type.indexOf("image/") === 0 || type.indexOf("video/") === 0 || /\.(jpg|jpeg|png|webp|mp4|mov|webm|m4v)$/.test(name);
+}
+
+function mediaLimit(file) {
+  return isVideoFile(file.type, file.name) ? MAX_VIDEO_BYTES : MAX_FILE_BYTES;
+}
+
 function reportFromRow(row) {
   return {
     id: row.id,
@@ -1149,28 +1181,28 @@ async function loadCloudReports() {
   const rows = await response.json();
   if (!Array.isArray(rows)) return false;
   state.data.reports = rows.map(reportFromRow);
-  saveState();
   return true;
 }
 
 async function uploadReportFile(file) {
   const id = uid("photo");
   const path = id + "." + fileExt(file.name);
+  const mime = file.type || (isVideoFile("", file.name) ? "video/mp4" : "image/jpeg");
   const response = await fetch(SUPABASE_URL + "/storage/v1/object/reports/" + path, {
     method: "POST",
     headers: sbHeaders({
-      "Content-Type": file.type || "image/jpeg"
+      "Content-Type": mime
     }),
     body: file
   });
   if (!response.ok) {
     const details = await response.text();
-    throw new Error(details || "Не удалось отправить фото");
+    throw new Error(details || "Не удалось отправить файл");
   }
   return {
     id: id,
     fileName: file.name,
-    mime: file.type || "image/jpeg",
+    mime: mime,
     size: file.size,
     path: path,
     url: SUPABASE_URL + "/storage/v1/object/public/reports/" + path
@@ -1186,12 +1218,12 @@ async function submitReport() {
     return;
   }
   if (!draft.files.length) {
-    showToast("Добавьте хотя бы одно фото.", true);
+    showToast("Добавьте хотя бы одно фото или видео.", true);
     return;
   }
-  const tooBig = draft.files.find((file) => file.size > MAX_FILE_BYTES);
+  const tooBig = draft.files.find((file) => file.size > mediaLimit(file));
   if (tooBig) {
-    showToast("Фото слишком большое: " + formatBytes(tooBig.size) + ".", true);
+    showToast((isVideoFile(tooBig.type, tooBig.name) ? "Видео" : "Фото") + " слишком большое: " + formatBytes(tooBig.size) + ".", true);
     return;
   }
   const photos = [];
@@ -1214,9 +1246,13 @@ async function submitReport() {
     if (!response.ok) throw new Error(await response.text());
     if (!Array.isArray(state.data.reports)) state.data.reports = [];
     state.data.reports.unshift(reportFromRow(report));
-    saveState();
+    saveState(true);
   } catch (err) {
-    showToast("Не удалось сохранить фото в общую базу. Проверьте, что в Supabase выполнена настройка хранилища.", true);
+    const text = String(err && err.message || "");
+    const tooLarge = /413|too large|maximum|Payload/i.test(text);
+    showToast(tooLarge
+      ? "Файл больше лимита Supabase. На бесплатном плане это 50 МБ. Увеличьте лимит в Storage после оплаты."
+      : "Не удалось сохранить файл в общую базу. Проверьте интернет и настройку хранилища.", true);
     return;
   }
   state.reportDraft = { date: draft.date, stageId: draft.stageId, text: "", files: [] };
@@ -1410,7 +1446,7 @@ function onProgressInput(stageId, value) {
   const stage = object.stages.find((item) => item.id === stageId);
   if (!stage) return;
   stage.progress = Math.max(0, Math.min(100, Number(value) || 0));
-  saveState();
+  saveState(true);
   const label = document.querySelector('[data-stage="' + stageId + '"]');
   const card = label && label.closest(".stage-item");
   if (card) {
