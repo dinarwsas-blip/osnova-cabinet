@@ -643,6 +643,7 @@ function applyProfile(code, profile) {
   const objects = visibleObjects();
   state.selectedObjectId = objects[0] ? objects[0].id : null;
   try { localStorage.setItem(ACCESS_CODE_KEY, code); } catch (err) { /* ignore */ }
+  rememberSubscriber();
   render();
 }
 
@@ -1070,6 +1071,13 @@ function renderForemanObjects() {
         '<label class="field">На материалы, $<input type="number" name="materials" min="0" step="0.01" value="' + escapeHtml(String(split.materials)) + '"></label>' +
         '<label class="field">На работу, $<input type="number" name="work" min="0" step="0.01" value="' + escapeHtml(String(split.work)) + '"></label>' +
         '<button type="submit" class="primary-btn">Сохранить</button>' +
+        "</form>" +
+        '<form class="card stack" id="broadcast-form" style="margin-bottom:12px">' +
+        "<h2>Рассылка</h2>" +
+        '<p class="small muted">Текст и фото уйдут тем, кто нажал Start в боте. Внизу будет кнопка «Открыть кабинет».</p>' +
+        '<label class="field">Текст<textarea name="message" maxlength="1000" required placeholder="Например: завтра начинаем шумоизоляцию"></textarea></label>' +
+        '<label class="field">Фото, если нужно<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>' +
+        '<button type="submit" class="primary-btn">Отправить заказчикам</button>' +
         "</form>"
       : "") +
     '<button type="button" class="ghost-btn" data-action="open-news" style="margin-bottom:12px">Уведомления</button>' +
@@ -1972,6 +1980,11 @@ function onAppSubmit(event) {
   if (event.target && event.target.id === "money-form") {
     event.preventDefault();
     saveMoneySplit(event.target);
+    return;
+  }
+  if (event.target && event.target.id === "broadcast-form") {
+    event.preventDefault();
+    sendBroadcast(event.target);
   }
 }
 
@@ -1990,6 +2003,86 @@ function resolveSession() {
   state.role = profile.role;
   state.userName = profile.name;
   state.objectIds = profile.objectIds.slice();
+  rememberSubscriber();
+}
+
+function rememberSubscriber() {
+  const tg = getTg();
+  const user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+  if (!user || !user.id) return;
+  const row = {
+    telegram_id: Number(user.id),
+    name: state.userName || [user.first_name, user.last_name].filter(Boolean).join(" "),
+    username: user.username || "",
+    role: state.role || ""
+  };
+  fetch(SUPABASE_URL + "/rest/v1/bot_subscribers?on_conflict=telegram_id", {
+    method: "POST",
+    headers: sbHeaders({
+      "Content-Type": "application/json",
+      Prefer: "resolution=merge-duplicates,return=minimal"
+    }),
+    body: JSON.stringify(row)
+  }).catch(function () {});
+}
+
+async function sendBroadcast(form) {
+  if (state.role !== "foreman" || !form) return;
+  const data = new FormData(form);
+  const message = String(data.get("message") || "").trim();
+  if (!message) {
+    showToast("Напишите текст рассылки.", true);
+    return;
+  }
+  const ok = await confirmAction("Отправить это сообщение всем, кто запускал бота?");
+  if (!ok) return;
+  let photoUrl = "";
+  const input = form.querySelector('input[name="photo"]');
+  const photo = input && input.files && input.files[0];
+  try {
+    if (photo) {
+      if (photo.size > MAX_FILE_BYTES) {
+        showToast("Фото больше " + formatBytes(MAX_FILE_BYTES) + ".", true);
+        return;
+      }
+      const path = "broadcasts/" + uid("mail") + "." + fileExt(photo.name);
+      const upload = await fetch(SUPABASE_URL + "/storage/v1/object/reports/" + encodeURI(path), {
+        method: "POST",
+        headers: sbHeaders({ "Content-Type": photo.type || "image/jpeg" }),
+        body: photo
+      });
+      if (!upload.ok) throw new Error(await upload.text());
+      photoUrl = SUPABASE_URL + "/storage/v1/object/public/reports/" + path.split("/").map(encodeURIComponent).join("/");
+    }
+    const response = await fetch(SUPABASE_URL + "/rest/v1/rpc/send_broadcast", {
+      method: "POST",
+      headers: sbHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        message: message,
+        photo_url: photoUrl,
+        access_code: state.accessCode || ""
+      })
+    });
+    if (!response.ok) {
+      const details = await response.text();
+      const missing = /send_broadcast|PGRST202|42883/i.test(details);
+      showToast(missing
+        ? "Рассылка ещё не включена. Сначала выполните SQL из чата в Supabase."
+        : "Не удалось отправить рассылку.", true);
+      return;
+    }
+    const result = await response.json();
+    const sent = result && Number(result.sent) || 0;
+    if (!sent) {
+      showToast("Пока некому отправить. Заказчик должен открыть бота и нажать Start.", true);
+      return;
+    }
+    form.reset();
+    haptic("success");
+    showToast("Отправлено людям: " + sent + ".");
+  } catch (err) {
+    showToast("Не удалось отправить рассылку.", true);
+  }
 }
 
 let projectSaveTimer = null;
@@ -2153,6 +2246,7 @@ function boot() {
   root.addEventListener("change", onAppInput);
   root.addEventListener("submit", onAppSubmit);
   render();
+  rememberSubscriber();
   loadRate().then(() => { if (state.role) render(); });
   Promise.all([
     loadCloudReports().catch(() => false),
