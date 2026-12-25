@@ -6,7 +6,8 @@ const DEMO_MODE = true;
 
 /* Коды входа. Ключ пишут без учёта регистра. */
 const ACCESS_CODES = {
-  "prorab": { role: "foreman", name: "Тимур Ким", objectIds: ["obj-nrg"] },
+  "prorab": { role: "foreman", name: "Алексей", objectIds: ["obj-nrg"] },
+  "alexey": { role: "foreman", name: "Алексей", objectIds: ["obj-nrg"] },
   "nrg": { role: "client", name: "Ирина и Рауф", objectIds: ["obj-nrg"] },
   "irina": { role: "client", name: "Ирина", objectIds: ["obj-nrg"] },
   "rauf": { role: "client", name: "Рауф", objectIds: ["obj-nrg"] }
@@ -25,6 +26,7 @@ const DOC_TYPES = {
   contract: "Договор",
   act: "Акт",
   receipt: "Чек",
+  estimate: "Смета",
   photo: "Фото"
 };
 
@@ -48,7 +50,7 @@ function createDemoState() {
         name: "NRG:67/2",
         address: "ЖК Botanika Saroyi, ул. Шахриобод, 38/1",
         clientName: "Ирина и Рауф",
-        foremanName: "Тимур Ким",
+        foremanName: "Алексей",
         contractBase: 0,
         addendum: 0,
         startDate: "2026-12-26",
@@ -90,7 +92,7 @@ const state = {
   selectedObjectId: null,
   docsTab: "contract",
   editingScheduleId: null,
-  uploadDraft: { objectId: "", type: "act", title: "", amount: "", file: null },
+  uploadDraft: { objectId: "", type: "act", title: "", amount: "", stageId: "", files: [] },
   reportDraft: { date: "", stageId: "", text: "", files: [] },
   previewUrl: null,
   activity: [],
@@ -244,6 +246,15 @@ function currentObject() {
     if (found) return found;
   }
   return list[0] || null;
+}
+
+function visibleTitle(doc) {
+  return String((doc && doc.title) || "").replace(/^\[\[[^\]]+\]\]\s*/, "");
+}
+
+function docStageId(doc) {
+  const match = /^\[\[([^\]]+)\]\]/.exec(String((doc && doc.title) || ""));
+  return match ? match[1] : "";
 }
 
 function docsFor(objectId, type) {
@@ -754,7 +765,7 @@ function renderPhotoReports(editable) {
       "</select></label>" +
       '<label class="field">Что сделано<textarea name="text" maxlength="500" placeholder="Коротко: какая работа и что видно на фото">' +
       escapeHtml(draft.text) + "</textarea></label>" +
-      '<div class="dropzone" id="report-dropzone">Добавьте фото или видео с телефона' +
+      '<div class="dropzone" id="report-dropzone">Можно выбрать сразу несколько фото и видео' +
       '<input class="hidden-file" id="report-file" type="file" accept="image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" multiple></div>' +
       (draft.files.length
         ? "<p>Фото: <strong>" + draft.files.map((file) => escapeHtml(file.name)).join(", ") + "</strong></p>"
@@ -891,6 +902,7 @@ function renderClientHome() {
     '<div class="kpi"><span class="muted small">Прораб</span><b>' + escapeHtml(object.foremanName) + "</b></div>" +
     '<button type="button" class="kpi" data-action="tab" data-tab="photos" style="border:0;width:100%;text-align:left;color:inherit;min-height:92px"><span class="muted small">Смотреть</span><b>Фотоотчёты</b></button>' +
     '<button type="button" class="kpi" data-action="tab" data-tab="camera" style="border:0;width:100%;text-align:left;color:inherit;min-height:92px"><span class="muted small">Смотреть</span><b>Видеонаблюдение</b></button>' +
+    '<button type="button" class="kpi" data-action="tab" data-tab="docs" data-docs="estimate" style="border:0;width:100%;text-align:left;color:inherit;min-height:92px"><span class="muted small">По этапам</span><b>Сметы</b></button>' +
     "</div>"
   );
 }
@@ -950,18 +962,39 @@ function renderDocList(docs, emptyText) {
   if (!docs.length) return '<div class="card empty">' + escapeHtml(emptyText) + "</div>";
   return docs.map((doc) =>
     '<button type="button" class="doc-card" data-action="open-doc" data-id="' + escapeHtml(doc.id) + '">' +
-    "<h3>" + escapeHtml(doc.title) + "</h3>" +
+    "<h3>" + escapeHtml(visibleTitle(doc)) + "</h3>" +
     '<p class="small muted">' + escapeHtml(DOC_TYPES[doc.type] || doc.type) + " · загружено " + formatDateTime(doc.createdAt || doc.date) +
     (doc.amount ? " · " + formatMoney(doc.amount) : "") + "</p>" +
     '<p class="small muted">' + escapeHtml(doc.fileName) + "</p></button>"
   ).join("");
 }
 
+function renderEstimates(object, docs) {
+  const loose = docs.filter((doc) => !docStageId(doc));
+  const groups = object.stages.map((stage) => {
+    const items = docs.filter((doc) => docStageId(doc) === stage.id);
+    return (
+      '<section style="margin-top:16px"><h3>' + escapeHtml(stage.name) + "</h3>" +
+      (items.length
+        ? renderDocList(items, "")
+        : '<p class="small muted">Сметы по этому этапу пока нет.</p>') +
+      "</section>"
+    );
+  }).join("");
+  return (
+    '<h2 class="section-title">Сметы</h2>' +
+    '<p class="muted small">Итого: ' + formatMoney(sumAmount(docs)) + ". Прораб отправляет смету отдельно на каждый этап.</p>" +
+    groups +
+    (loose.length ? '<section style="margin-top:16px"><h3>Без этапа</h3>' + renderDocList(loose, "") + "</section>" : "")
+  );
+}
+
 function renderClientDocs() {
   const object = currentObject();
   if (!object) return '<div class="card empty">Объект не назначен.</div>';
-  const titles = { contract: "Договоры", act: "Акты работ", receipt: "Чеки материалов" };
   const docs = docsFor(object.id, state.docsTab);
+  if (state.docsTab === "estimate") return renderEstimates(object, docs);
+  const titles = { contract: "Договоры", act: "Акты работ", receipt: "Чеки материалов" };
   const total = sumAmount(docs);
   return (
     '<h2 class="section-title">' + escapeHtml(titles[state.docsTab] || "Документы") + "</h2>" +
@@ -990,28 +1023,44 @@ function renderForemanObjects() {
 function renderUpload() {
   const objects = visibleObjects();
   const draft = state.uploadDraft;
+  if (!draft.files) draft.files = [];
   if (!draft.objectId && objects[0]) draft.objectId = objects[0].id;
+  const object = objects.find((item) => item.id === draft.objectId) || objects[0];
+  if (draft.type === "estimate" && object && !draft.stageId && object.stages[0]) draft.stageId = object.stages[0].id;
+  const stageField = draft.type === "estimate" && object
+    ? '<label class="field">Этап<select data-field="stageId">' +
+      object.stages.map((stage) =>
+        '<option value="' + escapeHtml(stage.id) + '"' + (draft.stageId === stage.id ? " selected" : "") + ">" +
+        escapeHtml(stage.name) + "</option>"
+      ).join("") +
+      "</select></label>"
+    : "";
+  const chosen = draft.files.length
+    ? "<p>Выбрано файлов: <strong>" + draft.files.length + "</strong><br>" +
+      draft.files.map((file) => escapeHtml(file.name) + " · " + formatBytes(file.size)).join("<br>") + "</p>"
+    : "";
   return (
     '<div class="card stack">' +
-    "<h2>Загрузка файла</h2>" +
+    "<h2>Загрузка файлов</h2>" +
     '<label class="field">Объект<select data-field="objectId">' +
-    objects.map((object) =>
-      '<option value="' + escapeHtml(object.id) + '"' + (draft.objectId === object.id ? " selected" : "") + ">" +
-      escapeHtml(object.name) + "</option>"
+    objects.map((item) =>
+      '<option value="' + escapeHtml(item.id) + '"' + (draft.objectId === item.id ? " selected" : "") + ">" +
+      escapeHtml(item.name) + "</option>"
     ).join("") +
     "</select></label>" +
     '<label class="field">Тип документа<select data-field="type">' +
-    Object.keys(DOC_TYPES).map((type) =>
+    Object.keys(DOC_TYPES).filter((type) => type !== "photo").map((type) =>
       '<option value="' + type + '"' + (draft.type === type ? " selected" : "") + ">" + DOC_TYPES[type] + "</option>"
     ).join("") +
     "</select></label>" +
-    '<label class="field">Название<input type="text" maxlength="120" data-field="title" value="' + escapeHtml(draft.title) + '" placeholder="Например, акт скрытых работ"></label>' +
-    '<label class="field">Сумма, $<input type="number" min="0" step="0.01" data-field="amount" value="' + escapeHtml(draft.amount) + '" placeholder="В долларах"></label>' +
-    '<p class="small muted">Рядом покажется сумма в сумах. Курс: 1 $ = ' + new Intl.NumberFormat("ru-RU").format(usdUzs) + " сум.</p>" +
-    '<div class="dropzone" id="dropzone">Перетащите файл сюда или нажмите, чтобы выбрать PDF или фото' +
-    '<input class="hidden-file" id="file-input" type="file" accept=".pdf,image/jpeg,image/png,image/webp,application/pdf"></div>' +
-    (draft.file ? '<p>Выбран файл: <strong>' + escapeHtml(draft.file.name) + "</strong> · " + formatBytes(draft.file.size) + "</p>" : "") +
-    '<p class="small muted">Лимит файла: ' + formatBytes(MAX_FILE_BYTES) + ". Чек сохранится в общей базе, заказчик увидит его у себя.</p>" +
+    stageField +
+    '<label class="field">Название<input type="text" maxlength="120" data-field="title" value="' + escapeHtml(draft.title) + '" placeholder="Общее название. Если файлов несколько, к нему добавится имя файла"></label>' +
+    '<label class="field">Сумма, $<input type="number" min="0" step="0.01" data-field="amount" value="' + escapeHtml(draft.amount) + '" placeholder="В долларах, на всю пачку"></label>' +
+    '<p class="small muted">Рядом покажется сумма в сумах. Курс: 1 $ = ' + new Intl.NumberFormat("ru-RU").format(usdUzs) + " сум. Если файлов несколько, сумма запишется на первый.</p>" +
+    '<div class="dropzone" id="dropzone">Можно выбрать сразу несколько PDF или фото' +
+    '<input class="hidden-file" id="file-input" type="file" multiple accept=".pdf,image/jpeg,image/png,image/webp,application/pdf"></div>' +
+    chosen +
+    '<p class="small muted">До 20 файлов за раз, каждый до ' + formatBytes(MAX_FILE_BYTES) + ". Заказчик увидит их в кабинете.</p>" +
     "</div>" +
     (ui.mainButtonVisible
       ? ""
@@ -1082,7 +1131,7 @@ function renderDocScreen(doc) {
     '<div class="' + screenClass(false) + '">' +
     headerHtml(DOC_TYPES[doc.type] || "Документ") +
     '<div class="card stack">' +
-    "<h2>" + escapeHtml(doc.title) + "</h2>" +
+    "<h2>" + escapeHtml(visibleTitle(doc)) + "</h2>" +
     '<p class="muted">' + formatDate(doc.date) + (doc.amount ? " · " + formatMoney(doc.amount) : "") + "</p>" +
     '<p class="small muted">' + escapeHtml(doc.fileName) + "</p>" +
     preview +
@@ -1130,7 +1179,7 @@ function renderApp() {
   ];
 
   let body = "";
-  let subtitle = state.userName + " · " + (state.role === "foreman" ? "прораб" : "заказчик");
+  let subtitle = state.role === "foreman" ? state.userName + " · прораб" : "";
   setBackButton(false);
   if (state.role === "client") {
     setMainButton(null);
@@ -1217,11 +1266,11 @@ function bindDropzone() {
   zone.addEventListener("drop", (event) => {
     event.preventDefault();
     zone.classList.remove("active");
-    const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
-    if (file) acceptFile(file);
+    const files = event.dataTransfer && event.dataTransfer.files;
+    if (files && files.length) acceptFiles(files);
   });
   input.addEventListener("change", () => {
-    if (input.files && input.files[0]) acceptFile(input.files[0]);
+    if (input.files && input.files.length) acceptFiles(input.files);
   });
 }
 
@@ -1242,7 +1291,7 @@ function bindReportDropzone() {
       showToast((isVideoFile(tooBig.type, tooBig.name) ? "Видео" : "Фото") + " слишком большое: " + formatBytes(tooBig.size) + ". Лимит " + formatBytes(mediaLimit(tooBig)) + ".", true);
       return;
     }
-    state.reportDraft.files = state.reportDraft.files.concat(files).slice(0, 8);
+    state.reportDraft.files = state.reportDraft.files.concat(files).slice(0, 20);
     render();
   };
   zone.addEventListener("drop", (event) => {
@@ -1482,19 +1531,29 @@ async function deleteReport(id) {
   render();
 }
 
-function acceptFile(file) {
-  if (file.size > MAX_FILE_BYTES) {
-    showToast("Файл не помещается: размер " + formatBytes(file.size) + " больше лимита " + formatBytes(MAX_FILE_BYTES) + ".", true);
-    return;
+function acceptFiles(list) {
+  const incoming = Array.from(list || []);
+  if (!incoming.length) return;
+  if (!state.uploadDraft.files) state.uploadDraft.files = [];
+  const accepted = [];
+  incoming.forEach((file) => {
+    if (file.size > MAX_FILE_BYTES) {
+      showToast("«" + file.name + "» больше лимита " + formatBytes(MAX_FILE_BYTES) + ".", true);
+      return;
+    }
+    accepted.push(file);
+  });
+  if (!accepted.length) return;
+  state.uploadDraft.files = state.uploadDraft.files.concat(accepted).slice(0, 20);
+  if (!state.uploadDraft.title && state.uploadDraft.files.length === 1) {
+    state.uploadDraft.title = state.uploadDraft.files[0].name.replace(/\.[^.]+$/, "");
   }
-  state.uploadDraft.file = file;
-  if (!state.uploadDraft.title) state.uploadDraft.title = file.name.replace(/\.[^.]+$/, "");
   render();
 }
 
 function readUploadFields() {
   const root = document.getElementById("app");
-  ["objectId", "type", "title", "amount"].forEach((field) => {
+  ["objectId", "type", "title", "amount", "stageId"].forEach((field) => {
     const el = root.querySelector('[data-field="' + field + '"]');
     if (el) state.uploadDraft[field] = el.value;
   });
@@ -1503,69 +1562,82 @@ function readUploadFields() {
 async function submitUpload() {
   readUploadFields();
   const draft = state.uploadDraft;
-  const file = draft.file;
-  if (!file) {
-    showToast("Сначала выберите файл.", true);
+  const files = draft.files || [];
+  if (!files.length) {
+    showToast("Сначала выберите файлы.", true);
     return;
   }
   if (!draft.objectId) {
     showToast("Выберите объект.", true);
     return;
   }
-  const title = String(draft.title || "").trim();
-  if (!title) {
+  if (draft.type === "estimate" && !draft.stageId) {
+    showToast("Для сметы выберите этап.", true);
+    return;
+  }
+  const baseTitle = String(draft.title || "").trim();
+  if (files.length === 1 && !baseTitle) {
     showToast("Укажите название документа.", true);
     return;
   }
-  if (file.size > MAX_FILE_BYTES) {
-    showToast("Файл не помещается: превышен лимит " + formatBytes(MAX_FILE_BYTES) + ".", true);
-    return;
-  }
-  const id = uid("doc");
-  const path = "docs/" + id + "." + fileExt(file.name);
-  const mime = file.type || "application/octet-stream";
+  const object = (state.data.objects || []).find((item) => item.id === draft.objectId);
+  const stage = object && (object.stages || []).find((item) => item.id === draft.stageId);
+  const savedTitles = [];
   try {
-    const upload = await fetch(SUPABASE_URL + "/storage/v1/object/reports/" + encodeURI(path), {
-      method: "POST",
-      headers: sbHeaders({ "Content-Type": mime }),
-      body: file
-    });
-    if (!upload.ok) throw new Error(await upload.text());
-    const url = SUPABASE_URL + "/storage/v1/object/public/reports/" + path.split("/").map(encodeURIComponent).join("/");
-    const row = {
-      id: id,
-      object_id: draft.objectId,
-      doc_type: draft.type,
-      title: title,
-      doc_date: new Date().toISOString().slice(0, 10),
-      amount: Number(draft.amount) || 0,
-      file_name: file.name,
-      mime: mime,
-      size: file.size,
-      path: path,
-      url: url
-    };
-    const response = await fetch(SUPABASE_URL + "/rest/v1/cabinet_documents", {
-      method: "POST",
-      headers: sbHeaders({ "Content-Type": "application/json", Prefer: "return=minimal" }),
-      body: JSON.stringify(row)
-    });
-    if (!response.ok) throw new Error(await response.text());
-    const mappedDoc = docFromRow(row);
-    mappedDoc.createdAt = new Date().toISOString();
-    state.data.documents.unshift(mappedDoc);
-    await logActivity("doc", "Новый документ: " + (DOC_TYPES[draft.type] || "файл"), title + (row.amount ? " · " + formatMoney(row.amount) : ""));
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      const plain = files.length === 1
+        ? baseTitle
+        : ((baseTitle ? baseTitle + " — " : "") + file.name.replace(/\.[^.]+$/, ""));
+      const title = draft.type === "estimate" && draft.stageId ? "[[" + draft.stageId + "]] " + plain : plain;
+      const id = uid("doc");
+      const path = "docs/" + id + "." + fileExt(file.name);
+      const mime = file.type || "application/octet-stream";
+      const upload = await fetch(SUPABASE_URL + "/storage/v1/object/reports/" + encodeURI(path), {
+        method: "POST",
+        headers: sbHeaders({ "Content-Type": mime }),
+        body: file
+      });
+      if (!upload.ok) throw new Error(await upload.text());
+      const url = SUPABASE_URL + "/storage/v1/object/public/reports/" + path.split("/").map(encodeURIComponent).join("/");
+      const row = {
+        id: id,
+        object_id: draft.objectId,
+        doc_type: draft.type,
+        title: title,
+        doc_date: new Date().toISOString().slice(0, 10),
+        amount: index === 0 ? (Number(draft.amount) || 0) : 0,
+        file_name: file.name,
+        mime: mime,
+        size: file.size,
+        path: path,
+        url: url
+      };
+      const response = await fetch(SUPABASE_URL + "/rest/v1/cabinet_documents", {
+        method: "POST",
+        headers: sbHeaders({ "Content-Type": "application/json", Prefer: "return=minimal" }),
+        body: JSON.stringify(row)
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const mappedDoc = docFromRow(row);
+      mappedDoc.createdAt = new Date().toISOString();
+      state.data.documents.unshift(mappedDoc);
+      savedTitles.push(visibleTitle(mappedDoc));
+    }
+    const label = DOC_TYPES[draft.type] || "файл";
+    const note = (stage ? stage.name + ". " : "") + savedTitles.join(", ") + (Number(draft.amount) ? " · " + formatMoney(draft.amount) : "");
+    await logActivity("doc", files.length > 1 ? "Новые файлы: " + label + " · " + files.length : "Новый документ: " + label, note);
   } catch (err) {
     const text = String(err && err.message || "");
     const missing = /cabinet_documents|PGRST205|42P01/i.test(text);
     showToast(missing
-      ? "Чек не сохранился: в Supabase ещё нет таблицы документов. Сначала выполните SQL из чата."
-      : "Не удалось сохранить чек в общую базу.", true);
+      ? "Файл не сохранился: в Supabase ещё нет таблицы документов."
+      : "Не удалось сохранить файлы в общую базу.", true);
     return;
   }
-  state.uploadDraft = { objectId: draft.objectId, type: "act", title: "", amount: "", file: null };
+  state.uploadDraft = { objectId: draft.objectId, type: draft.type, title: "", amount: "", stageId: draft.stageId, files: [] };
   haptic("success");
-  showToast("Чек сохранён. Заказчик увидит его в кабинете.");
+  showToast(files.length > 1 ? "Сохранено файлов: " + files.length + "." : "Файл сохранён. Заказчик увидит его в кабинете.");
   render();
 }
 
@@ -1750,6 +1822,7 @@ function onAppInput(event) {
   const field = event.target.getAttribute("data-field");
   if (field) {
     state.uploadDraft[field] = event.target.value;
+    if (field === "type" || field === "objectId") render();
     return;
   }
   if (event.target.getAttribute("data-action") === "progress") {
@@ -1927,7 +2000,10 @@ async function loadProjectState() {
 function boot() {
   state.data = loadState();
   const nrg = (state.data.objects || []).find((item) => item.id === "obj-nrg");
-  if (nrg) nrg.address = "ЖК Botanika Saroyi, ул. Шахриобод, 38/1";
+  if (nrg) {
+    nrg.address = "ЖК Botanika Saroyi, ул. Шахриобод, 38/1";
+    nrg.foremanName = "Алексей";
+  }
   resolveSession();
   if (state.role) {
     state.tab = state.role === "foreman" ? "objects" : "home";
