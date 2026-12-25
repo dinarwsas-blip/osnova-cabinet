@@ -86,7 +86,9 @@ const state = {
   editingScheduleId: null,
   uploadDraft: { objectId: "", type: "act", title: "", amount: "", file: null },
   reportDraft: { date: "", stageId: "", text: "", files: [] },
-  previewUrl: null
+  previewUrl: null,
+  activity: [],
+  seenAt: ""
 };
 
 const ui = {
@@ -131,9 +133,17 @@ async function loadRate() {
 
 function formatDate(iso) {
   if (!iso) return "—";
-  const parts = String(iso).split("-");
+  const parts = String(iso).slice(0, 10).split("-");
   if (parts.length !== 3) return escapeHtml(iso);
   return parts[2] + "." + parts[1] + "." + parts[0];
+}
+
+function formatDateTime(iso) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return formatDate(iso);
+  const pad = (n) => String(n).padStart(2, "0");
+  return pad(date.getDate()) + "." + pad(date.getMonth() + 1) + "." + date.getFullYear() + ", " + pad(date.getHours()) + ":" + pad(date.getMinutes());
 }
 
 function formatBytes(bytes) {
@@ -764,7 +774,7 @@ function renderPhotoReports(editable) {
       return (
         '<article class="card">' +
         "<h3>" + escapeHtml(stage ? stage.name : "Работа") + "</h3>" +
-        "<time>" + formatDate(report.date) + "</time>" +
+        "<time>Отправлено " + formatDateTime(report.createdAt || report.date) + "</time>" +
         "<p>" + escapeHtml(report.text) + "</p>" +
         '<p class="small muted">' + escapeHtml(report.author || "Прораб") + "</p>" +
         images +
@@ -781,6 +791,34 @@ function renderPhotoReports(editable) {
   return form + list;
 }
 
+function unreadCount() {
+  const seen = state.seenAt || "";
+  return (state.activity || []).filter((item) => item.createdAt && (!seen || item.createdAt > seen)).length;
+}
+
+function renderNews() {
+  const items = (state.activity || []).slice(0, 10);
+  const unread = unreadCount();
+  if (!items.length) {
+    return '<section class="card"><h2>Уведомления</h2><p class="muted small">Пока тихо. Когда прораб отправит фото, чек, акт или изменит процент, здесь появятся дата и время.</p></section>';
+  }
+  return (
+    '<section class="card"><div class="row"><h2>Уведомления</h2>' +
+    (unread ? '<span class="badge work">' + unread + " новых</span>" : '<span class="badge done">прочитано</span>') +
+    "</div>" +
+    items.map((item) => {
+      const fresh = !state.seenAt || item.createdAt > state.seenAt;
+      return '<p style="margin:10px 0 0"><strong>' + escapeHtml(item.title) + "</strong>" +
+        (fresh ? ' <span class="badge work">новое</span>' : "") +
+        '<br><span class="small muted">' + formatDateTime(item.createdAt) +
+        (item.author ? " · " + escapeHtml(item.author) : "") + "</span>" +
+        (item.body ? "<br>" + escapeHtml(item.body) : "") + "</p>";
+    }).join("") +
+    (unread ? '<button type="button" class="ghost-btn" data-action="mark-seen" style="margin-top:12px">Отметить прочитанным</button>' : "") +
+    "</section>"
+  );
+}
+
 function renderClientHome() {
   const object = currentObject();
   if (!object) return '<div class="card empty">Объект не назначен.</div>';
@@ -789,6 +827,7 @@ function renderClientHome() {
   const acts = docsFor(object.id, "act");
   const receipts = docsFor(object.id, "receipt");
   return (
+    renderNews() +
     '<section class="card">' +
     "<h2>" + escapeHtml(object.name) + "</h2>" +
     '<p class="muted">' + escapeHtml(object.address) + "</p>" +
@@ -864,7 +903,7 @@ function renderDocList(docs, emptyText) {
   return docs.map((doc) =>
     '<button type="button" class="doc-card" data-action="open-doc" data-id="' + escapeHtml(doc.id) + '">' +
     "<h3>" + escapeHtml(doc.title) + "</h3>" +
-    '<p class="small muted">' + escapeHtml(DOC_TYPES[doc.type] || doc.type) + " · " + formatDate(doc.date) +
+    '<p class="small muted">' + escapeHtml(DOC_TYPES[doc.type] || doc.type) + " · загружено " + formatDateTime(doc.createdAt || doc.date) +
     (doc.amount ? " · " + formatMoney(doc.amount) : "") + "</p>" +
     '<p class="small muted">' + escapeHtml(doc.fileName) + "</p></button>"
   ).join("");
@@ -1077,6 +1116,7 @@ function renderApp() {
 }
 
 let cloudStamp = 0;
+let activityStamp = 0;
 
 function render() {
   const root = document.getElementById("app");
@@ -1093,6 +1133,15 @@ function render() {
       cloudStamp = now;
       loadCloudReports().then((ok) => {
         if (ok && state.tab === "photos") render();
+      }).catch(() => {});
+    }
+  }
+  if (state.role && (state.tab === "home" || state.tab === "objects")) {
+    const now = Date.now();
+    if (now - activityStamp > 20000) {
+      activityStamp = now;
+      loadActivity().then((ok) => {
+        if (ok && (state.tab === "home" || state.tab === "objects")) render();
       }).catch(() => {});
     }
   }
@@ -1222,6 +1271,7 @@ function reportFromRow(row) {
     text: row.body,
     author: row.author,
     photos: Array.isArray(row.photos) ? row.photos : [],
+    createdAt: row.created_at || "",
     cloud: true
   };
 }
@@ -1239,6 +1289,7 @@ function docFromRow(row) {
     staticPath: row.url || row.staticPath || "",
     size: Number(row.size) || 0,
     path: row.path || "",
+    createdAt: row.created_at || "",
     cloud: true
   };
 }
@@ -1325,9 +1376,13 @@ async function submitReport() {
       body: JSON.stringify(report)
     });
     if (!response.ok) throw new Error(await response.text());
+    const mapped = reportFromRow(report);
+    mapped.createdAt = new Date().toISOString();
     if (!Array.isArray(state.data.reports)) state.data.reports = [];
-    state.data.reports.unshift(reportFromRow(report));
+    state.data.reports.unshift(mapped);
     saveState(true);
+    const stage = (currentObject() && currentObject().stages || []).find((item) => item.id === draft.stageId);
+    await logActivity("photo", "Новый фотоотчёт", (stage ? stage.name + ". " : "") + text);
   } catch (err) {
     const text = String(err && err.message || "");
     const tooLarge = /413|too large|maximum|Payload/i.test(text);
@@ -1440,7 +1495,10 @@ async function submitUpload() {
       body: JSON.stringify(row)
     });
     if (!response.ok) throw new Error(await response.text());
-    state.data.documents.unshift(docFromRow(row));
+    const mappedDoc = docFromRow(row);
+    mappedDoc.createdAt = new Date().toISOString();
+    state.data.documents.unshift(mappedDoc);
+    await logActivity("doc", "Новый документ: " + (DOC_TYPES[draft.type] || "файл"), title + (row.amount ? " · " + formatMoney(row.amount) : ""));
   } catch (err) {
     const text = String(err && err.message || "");
     const missing = /cabinet_documents|PGRST205|42P01/i.test(text);
@@ -1489,6 +1547,7 @@ async function saveScheduleForm() {
   if (!saveState(true)) { /* график всё равно пишем в общую базу */ }
   const saved = await saveProjectState();
   if (!saved) return;
+  await logActivity("schedule", "График изменён", payload.title);
   haptic("success");
   showToast("График сохранён.");
   popScreen();
@@ -1546,6 +1605,7 @@ async function deleteSchedule() {
   state.data.schedule = state.data.schedule.filter((entry) => entry.id !== item.id);
   saveState(true);
   await saveProjectState();
+  await logActivity("schedule", "Работа удалена из графика", item.title);
   showToast("Работа удалена из графика.");
   popScreen();
 }
@@ -1588,6 +1648,11 @@ function onAppClick(event) {
     if (docs) state.docsTab = docs;
     goTab(target.getAttribute("data-tab"));
   } else if (action === "logout") logout();
+  else if (action === "mark-seen") {
+    state.seenAt = new Date().toISOString();
+    try { localStorage.setItem("osnova-seen-at", state.seenAt); } catch (err) { /* ignore */ }
+    render();
+  }
   else if (action === "enter") loginWithCode(target.getAttribute("data-code"));
   else if (action === "delete-report") deleteReport(target.getAttribute("data-id"));
   else if (action === "back") popScreen();
@@ -1671,6 +1736,57 @@ function resolveSession() {
 
 let projectSaveTimer = null;
 let projectTold = false;
+let lastLoggedProgress = {};
+
+async function logActivity(kind, title, body) {
+  const object = currentObject();
+  const createdAt = new Date().toISOString();
+  const row = {
+    id: uid("log"),
+    object_id: object ? object.id : "obj-nrg",
+    kind: kind,
+    title: title,
+    body: body || "",
+    author: state.userName || ""
+  };
+  if (!Array.isArray(state.activity)) state.activity = [];
+  state.activity.unshift({
+    id: row.id,
+    kind: kind,
+    title: title,
+    body: body || "",
+    author: row.author,
+    createdAt: createdAt
+  });
+  try {
+    const response = await fetch(SUPABASE_URL + "/rest/v1/activity_log", {
+      method: "POST",
+      headers: sbHeaders({ "Content-Type": "application/json", Prefer: "return=minimal" }),
+      body: JSON.stringify(row)
+    });
+    if (!response.ok) state.activity.shift();
+  } catch (err) {
+    state.activity.shift();
+  }
+}
+
+async function loadActivity() {
+  const response = await fetch(SUPABASE_URL + "/rest/v1/activity_log?select=*&order=created_at.desc&limit=30", {
+    headers: sbHeaders()
+  });
+  if (!response.ok) return false;
+  const rows = await response.json();
+  if (!Array.isArray(rows)) return false;
+  state.activity = rows.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    body: row.body || "",
+    author: row.author || "",
+    createdAt: row.created_at || ""
+  }));
+  return true;
+}
 
 async function saveProjectState() {
   const object = currentObject();
@@ -1690,6 +1806,15 @@ async function saveProjectState() {
       })
     });
     if (!response.ok) throw new Error(await response.text());
+    const changes = [];
+    object.stages.forEach((stage) => {
+      const prev = lastLoggedProgress[stage.id];
+      if (typeof prev === "number" && prev !== stage.progress) {
+        changes.push(stage.name + ": " + prev + "% → " + stage.progress + "%");
+      }
+      lastLoggedProgress[stage.id] = stage.progress;
+    });
+    if (changes.length) await logActivity("progress", "Изменён процент работ", changes.join("; "));
     return true;
   } catch (err) {
     const text = String(err && err.message || "");
@@ -1717,7 +1842,10 @@ async function loadProjectState() {
   if (!Array.isArray(rows)) return false;
   rows.forEach((row) => {
     const object = (state.data.objects || []).find((item) => item.id === row.object_id);
-    if (object && Array.isArray(row.stages) && row.stages.length) object.stages = row.stages;
+    if (object && Array.isArray(row.stages) && row.stages.length) {
+      object.stages = row.stages;
+      row.stages.forEach((stage) => { lastLoggedProgress[stage.id] = stage.progress; });
+    }
     if (object && Array.isArray(row.schedule)) {
       state.data.schedule = (state.data.schedule || [])
         .filter((item) => item.objectId !== row.object_id)
@@ -1734,6 +1862,7 @@ function boot() {
     state.tab = state.role === "foreman" ? "objects" : "home";
     const objects = visibleObjects();
     state.selectedObjectId = objects[0] ? objects[0].id : null;
+    try { state.seenAt = localStorage.getItem("osnova-seen-at") || ""; } catch (err) { state.seenAt = ""; }
   }
   const root = document.getElementById("app");
   root.addEventListener("click", onAppClick);
@@ -1745,7 +1874,8 @@ function boot() {
   Promise.all([
     loadCloudReports().catch(() => false),
     loadCloudDocuments().catch(() => false),
-    loadProjectState().catch(() => false)
+    loadProjectState().catch(() => false),
+    loadActivity().catch(() => false)
   ]).then(() => {
     if (state.role) render();
   });
