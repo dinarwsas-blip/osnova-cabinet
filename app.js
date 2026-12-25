@@ -42,6 +42,54 @@ const STATUS_LABELS = {
   done: "Выполнено"
 };
 
+const WORK_STAGES = [
+  { id: "st-1", name: "Подготовительные работы", weight: 8 },
+  { id: "st-2", name: "Шумоизоляция (стены, потолки)", weight: 10 },
+  { id: "st-3", name: "Электрика", weight: 12 },
+  { id: "st-4", name: "Гипсокартонные работы (стены, потолки)", weight: 14 },
+  { id: "st-5", name: "Сантехника", weight: 12 },
+  { id: "st-6", name: "Чистовая отделка", weight: 14 },
+  { id: "st-7", name: "Полы", weight: 10 },
+  { id: "st-8", name: "Установка двери", weight: 6 },
+  { id: "st-9", name: "Чистовая (электрика)", weight: 8 },
+  { id: "st-10", name: "Уборка/Сдача", weight: 6 }
+];
+
+function defaultSchedule() {
+  return [
+    { id: "sch-1", objectId: "obj-nrg", title: "Подготовительные работы", stageId: "st-1", start: "2026-12-23", end: "2026-12-31", status: "in_progress", note: "Срок объекта: 23.12.2026 — 10.04.2027." },
+    { id: "sch-2", objectId: "obj-nrg", title: "Шумоизоляция", stageId: "st-2", start: "2027-01-01", end: "2027-01-11", status: "planned", note: "" },
+    { id: "sch-3", objectId: "obj-nrg", title: "Электрика", stageId: "st-3", start: "2027-01-12", end: "2027-01-24", status: "planned", note: "" },
+    { id: "sch-4", objectId: "obj-nrg", title: "Гипсокартонные работы", stageId: "st-4", start: "2027-01-25", end: "2027-02-08", status: "planned", note: "" },
+    { id: "sch-5", objectId: "obj-nrg", title: "Сантехника", stageId: "st-5", start: "2027-02-09", end: "2027-02-21", status: "planned", note: "" },
+    { id: "sch-6", objectId: "obj-nrg", title: "Чистовая отделка", stageId: "st-6", start: "2027-02-22", end: "2027-03-08", status: "planned", note: "" },
+    { id: "sch-7", objectId: "obj-nrg", title: "Полы", stageId: "st-7", start: "2027-03-09", end: "2027-03-19", status: "planned", note: "" },
+    { id: "sch-8", objectId: "obj-nrg", title: "Установка двери", stageId: "st-8", start: "2027-03-20", end: "2027-03-25", status: "planned", note: "" },
+    { id: "sch-9", objectId: "obj-nrg", title: "Чистовая электрика", stageId: "st-9", start: "2027-03-26", end: "2027-04-03", status: "planned", note: "" },
+    { id: "sch-10", objectId: "obj-nrg", title: "Уборка и сдача", stageId: "st-10", start: "2027-04-04", end: "2027-04-10", status: "planned", note: "Сдача 10.04.2027." }
+  ];
+}
+
+function applyWorkPlan(data) {
+  if (!data) return;
+  const object = (data.objects || []).find((item) => item.id === "obj-nrg");
+  if (!object) return;
+  const prev = {};
+  (object.stages || []).forEach((stage) => { prev[stage.id] = stage.progress; });
+  object.stages = WORK_STAGES.map((stage) => ({
+    id: stage.id,
+    name: stage.name,
+    weight: stage.weight,
+    progress: Number(prev[stage.id]) || 0
+  }));
+  object.startDate = "2026-12-23";
+  const rows = (data.schedule || []).filter((item) => item.objectId === "obj-nrg");
+  const old = rows.some((item) => /Демонтаж|Стяжка|Черновая электрика|Защита и подготовка/.test(item.title || "") || item.start === "2026-12-26" || item.end === "2027-04-26");
+  if (old || !rows.some((item) => item.stageId === "st-10")) {
+    data.schedule = (data.schedule || []).filter((item) => item.objectId !== "obj-nrg").concat(defaultSchedule());
+  }
+}
+
 function createDemoState() {
   return {
     objects: [
@@ -56,26 +104,12 @@ function createDemoState() {
         cashPaid: 700,
         spentMaterials: 0,
         spentWork: 0,
-        startDate: "2026-12-26",
+        startDate: "2026-12-23",
         contractSigned: true,
-        stages: [
-          { id: "st-1", name: "Подготовка квартиры", weight: 8, progress: 0 },
-          { id: "st-2", name: "Демонтаж", weight: 14, progress: 0 },
-          { id: "st-3", name: "Электрика и сантехника", weight: 22, progress: 0 },
-          { id: "st-4", name: "Стяжка и штукатурка", weight: 20, progress: 0 },
-          { id: "st-5", name: "Чистовая отделка", weight: 26, progress: 0 },
-          { id: "st-6", name: "Установка и сдача", weight: 10, progress: 0 }
-        ]
+        stages: WORK_STAGES.map((stage) => ({ id: stage.id, name: stage.name, weight: stage.weight, progress: 0 }))
       }
     ],
-    schedule: [
-      { id: "sch-1", objectId: "obj-nrg", title: "Защита и подготовка", stageId: "st-1", start: "2026-12-26", end: "2026-12-28", status: "in_progress", note: "Старт работ. Плёнка, укрытие, вывоз." },
-      { id: "sch-2", objectId: "obj-nrg", title: "Демонтаж", stageId: "st-2", start: "2026-12-29", end: "2027-01-12", status: "planned", note: "Сроки черновые, прораб поправит по факту." },
-      { id: "sch-3", objectId: "obj-nrg", title: "Черновая электрика и сантехника", stageId: "st-3", start: "2027-01-13", end: "2027-02-02", status: "planned", note: "" },
-      { id: "sch-4", objectId: "obj-nrg", title: "Стяжка и штукатурка", stageId: "st-4", start: "2027-02-03", end: "2027-02-24", status: "planned", note: "" },
-      { id: "sch-5", objectId: "obj-nrg", title: "Чистовая отделка", stageId: "st-5", start: "2027-02-25", end: "2027-04-10", status: "planned", note: "" },
-      { id: "sch-6", objectId: "obj-nrg", title: "Установка и сдача", stageId: "st-6", start: "2027-04-11", end: "2027-04-25", status: "planned", note: "Приёмка Ириной и Рауфом" }
-    ],
+    schedule: defaultSchedule(),
     documents: [],
     reports: []
   };
@@ -2093,6 +2127,7 @@ async function loadProjectState() {
     if (payload.spentMaterials != null) object.spentMaterials = Number(payload.spentMaterials) || 0;
     if (payload.spentWork != null) object.spentWork = Number(payload.spentWork) || 0;
   });
+  applyWorkPlan(state.data);
   return true;
 }
 
@@ -2104,6 +2139,7 @@ function boot() {
     nrg.foremanName = "Алексей";
     if (nrg.cashPaid == null) nrg.cashPaid = 700;
   }
+  applyWorkPlan(state.data);
   resolveSession();
   if (state.role) {
     state.tab = state.role === "foreman" ? "objects" : "home";
