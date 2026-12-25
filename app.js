@@ -106,8 +106,27 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+let usdUzs = 12068;
+
 function formatMoney(value) {
-  return new Intl.NumberFormat("ru-RU").format(Number(value) || 0) + " ₽";
+  const usd = Number(value) || 0;
+  const som = Math.round(usd * usdUzs);
+  const usdText = new Intl.NumberFormat("ru-RU", {
+    minimumFractionDigits: usd % 1 ? 2 : 0,
+    maximumFractionDigits: 2
+  }).format(usd) + " $";
+  const somText = new Intl.NumberFormat("ru-RU").format(som) + " сум";
+  return usdText + " · " + somText;
+}
+
+async function loadRate() {
+  try {
+    const response = await fetch("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json");
+    if (!response.ok) return;
+    const data = await response.json();
+    const rate = data && data.usd && Number(data.usd.uzs);
+    if (rate > 1000 && rate < 100000) usdUzs = Math.round(rate);
+  } catch (err) { /* остаётся запасной курс */ }
 }
 
 function formatDate(iso) {
@@ -448,6 +467,34 @@ function triggerBrowserDownload(blob, fileName) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+async function downloadRemote(url, fileName) {
+  const name = fileName || "file";
+  const tg = getTg();
+  try {
+    if (!url) throw new Error("Нет файла");
+    if (url.indexOf("blob:") === 0) {
+      const blob = await fetch(url).then((response) => response.blob());
+      triggerBrowserDownload(blob, name);
+      return;
+    }
+    if (isTelegramRuntime(tg) && versionAtLeast(tg, "8.0") && typeof tg.downloadFile === "function") {
+      tg.downloadFile({ url: url, file_name: name }, function (accepted) {
+        if (!accepted && versionAtLeast(tg, "6.1") && typeof tg.openLink === "function") tg.openLink(url);
+      });
+      return;
+    }
+    if (isTelegramRuntime(tg) && versionAtLeast(tg, "6.1") && typeof tg.openLink === "function") {
+      tg.openLink(url);
+      return;
+    }
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Не скачалось");
+    triggerBrowserDownload(await response.blob(), name);
+  } catch (err) {
+    showToast("Не удалось скачать файл.", true);
+  }
+}
+
 async function downloadDocument(doc) {
   const tg = getTg();
   const fileName = doc.fileName || "document.pdf";
@@ -707,10 +754,13 @@ function renderPhotoReports(editable) {
         const url = photo.url || photoUrls[photo.id];
         const video = isVideoFile(photo.mime, photo.fileName);
         if (!url) return '<p class="small muted">Файл «' + escapeHtml(photo.fileName) + "» пока недоступен.</p>";
-        return video
+        const media = video
           ? '<video controls playsinline preload="metadata" src="' + escapeHtml(url) + '" style="width:100%;border-radius:12px;margin-top:8px;display:block;background:#0f1824"></video>'
           : '<img alt="' + escapeHtml(photo.fileName) + '" src="' + escapeHtml(url) + '" style="width:100%;border-radius:12px;margin-top:8px;display:block">';
+        return media +
+          '<button type="button" class="ghost-btn" data-action="download-media" data-url="' + escapeHtml(url) + '" data-name="' + escapeHtml(photo.fileName || "file") + '" style="margin-top:8px">Скачать</button>';
       }).join("");
+      const canDownload = (report.photos || []).some((photo) => photo.url || photoUrls[photo.id]);
       return (
         '<article class="card">' +
         "<h3>" + escapeHtml(stage ? stage.name : "Работа") + "</h3>" +
@@ -718,6 +768,9 @@ function renderPhotoReports(editable) {
         "<p>" + escapeHtml(report.text) + "</p>" +
         '<p class="small muted">' + escapeHtml(report.author || "Прораб") + "</p>" +
         images +
+        (canDownload
+          ? '<button type="button" class="ghost-btn" data-action="download-report" data-id="' + escapeHtml(report.id) + '">Скачать весь отчёт</button>'
+          : "") +
         (editable
           ? '<button type="button" class="danger-btn" data-action="delete-report" data-id="' + escapeHtml(report.id) + '">Удалить отчёт</button>'
           : "") +
@@ -863,7 +916,8 @@ function renderUpload() {
     ).join("") +
     "</select></label>" +
     '<label class="field">Название<input type="text" maxlength="120" data-field="title" value="' + escapeHtml(draft.title) + '" placeholder="Например, акт скрытых работ"></label>' +
-    '<label class="field">Сумма, ₽<input type="number" min="0" step="1" data-field="amount" value="' + escapeHtml(draft.amount) + '" placeholder="Для чека, акта или договора"></label>' +
+    '<label class="field">Сумма, $<input type="number" min="0" step="0.01" data-field="amount" value="' + escapeHtml(draft.amount) + '" placeholder="В долларах"></label>' +
+    '<p class="small muted">Рядом покажется сумма в сумах. Курс: 1 $ = ' + new Intl.NumberFormat("ru-RU").format(usdUzs) + " сум.</p>" +
     '<div class="dropzone" id="dropzone">Перетащите файл сюда или нажмите, чтобы выбрать PDF или фото' +
     '<input class="hidden-file" id="file-input" type="file" accept=".pdf,image/jpeg,image/png,image/webp,application/pdf"></div>' +
     (draft.file ? '<p>Выбран файл: <strong>' + escapeHtml(draft.file.name) + "</strong> · " + formatBytes(draft.file.size) + "</p>" : "") +
@@ -1490,6 +1544,16 @@ function onAppClick(event) {
   else if (action === "download") {
     const doc = state.data.documents.find((item) => item.id === target.getAttribute("data-id"));
     if (doc) downloadDocument(doc);
+  } else if (action === "download-media") {
+    downloadRemote(target.getAttribute("data-url"), target.getAttribute("data-name"));
+  } else if (action === "download-report") {
+    const report = (state.data.reports || []).find((item) => item.id === target.getAttribute("data-id"));
+    if (!report) return;
+    (report.photos || []).forEach((photo, index) => {
+      const url = photo.url || photoUrls[photo.id];
+      if (!url) return;
+      setTimeout(() => downloadRemote(url, photo.fileName || ("file-" + (index + 1))), index * 500);
+    });
   } else if (action === "delete-doc") deleteDocument(target.getAttribute("data-id"));
   else if (action === "add-schedule") {
     state.editingScheduleId = null;
@@ -1562,6 +1626,7 @@ function boot() {
   root.addEventListener("change", onAppInput);
   root.addEventListener("submit", onAppSubmit);
   render();
+  loadRate().then(() => { if (state.role) render(); });
   loadCloudReports().then(() => {
     if (state.role) render();
   }).catch(() => {});
