@@ -851,17 +851,22 @@ function renderNewsScreen() {
   const list = items.length
     ? items.map((item) => {
       const fresh = !state.seenAt || item.createdAt > state.seenAt;
+      const canDelete = state.role === "foreman";
       return '<article class="card" style="margin-bottom:10px"><strong>' + escapeHtml(item.title) + "</strong>" +
         (fresh ? ' <span class="badge work">новое</span>' : "") +
         '<p class="small muted">' + formatDateTime(item.createdAt) +
         (item.author ? " · " + escapeHtml(item.author) : "") + "</p>" +
         (item.body ? "<p>" + escapeHtml(item.body) + "</p>" : "") +
+        (canDelete ? '<button type="button" class="danger-btn" data-action="delete-activity" data-id="' + escapeHtml(item.id) + '">Удалить</button>' : "") +
         "</article>";
     }).join("")
     : '<div class="card empty">Пока тихо. Когда прораб отправит файл или изменит процент, запись появится здесь.</div>';
   return (
     '<div class="' + screenClass(false) + '" style="padding-bottom:24px">' +
     headerHtml("Уведомления") +
+    (state.role === "foreman" && items.length
+      ? '<button type="button" class="danger-btn" data-action="delete-all-activity" style="margin-bottom:12px">Удалить все уведомления</button>'
+      : "") +
     (unread ? '<button type="button" class="ghost-btn" data-action="mark-seen" style="margin-bottom:12px">Отметить прочитанным</button>' : "") +
     list +
     "</div>"
@@ -912,7 +917,6 @@ function renderClientHome() {
     "</section>" +
     '<div class="kpi-grid">' +
     '<div class="kpi"><span class="muted small">Получено</span><b>' + formatMoney(split.received) + "</b></div>" +
-    '<div class="kpi"><span class="muted small">' + (split.left < 0 ? "Сверх суммы" : "Остаток") + "</span><b>" + formatMoney(Math.abs(split.left)) + "</b></div>" +
     '<div class="kpi"><span class="muted small">На материалы</span><b>' + formatMoney(split.materials) + "</b></div>" +
     '<div class="kpi"><span class="muted small">На работу</span><b>' + formatMoney(split.work) + "</b></div>" +
     '<div class="kpi"><span class="muted small">Прораб</span><b>' + escapeHtml(object.foremanName) + "</b></div>" +
@@ -1026,13 +1030,15 @@ function renderForemanObjects() {
   return (
     (object
       ? '<form class="card stack" id="money-form" style="margin-bottom:12px">' +
-        "<h2>Куда ушли 700 $</h2>" +
-        '<p class="small muted">Заказчик видит эти две суммы на главной. Остаток считается сам.</p>' +
-        '<label class="field">На материалы, $<input type="number" name="materials" min="0" step="0.01" value="' + escapeHtml(String(split.materials || "")) + '" placeholder="0"></label>' +
-        '<label class="field">На работу, $<input type="number" name="work" min="0" step="0.01" value="' + escapeHtml(String(split.work || "")) + '" placeholder="0"></label>' +
-        '<button type="submit" class="primary-btn">Сохранить распределение</button>' +
+        "<h2>Деньги</h2>" +
+        '<p class="small muted">Получено, материалы и работа. Если сумма ушла по ошибке, исправьте её здесь. Уведомление заказчику не придёт.</p>' +
+        '<label class="field">Получено, $<input type="number" name="received" min="0" step="0.01" value="' + escapeHtml(String(split.received)) + '"></label>' +
+        '<label class="field">На материалы, $<input type="number" name="materials" min="0" step="0.01" value="' + escapeHtml(String(split.materials)) + '"></label>' +
+        '<label class="field">На работу, $<input type="number" name="work" min="0" step="0.01" value="' + escapeHtml(String(split.work)) + '"></label>' +
+        '<button type="submit" class="primary-btn">Сохранить</button>' +
         "</form>"
       : "") +
+    '<button type="button" class="ghost-btn" data-action="open-news" style="margin-bottom:12px">Уведомления</button>' +
     '<button type="button" class="ghost-btn" data-action="tab" data-tab="camera" style="margin-bottom:12px">Видеонаблюдение</button>' +
     visibleObjects().map((object) => {
     const progress = overallProgress(object);
@@ -1669,23 +1675,55 @@ async function submitUpload() {
   render();
 }
 
+async function deleteActivity(id) {
+  if (!id || state.role !== "foreman") return;
+  const ok = await confirmAction("Удалить это уведомление? У заказчика оно тоже пропадёт.");
+  if (!ok) return;
+  const response = await fetch(SUPABASE_URL + "/rest/v1/activity_log?id=eq." + encodeURIComponent(id), {
+    method: "DELETE",
+    headers: sbHeaders()
+  });
+  if (!response.ok) {
+    showToast("Не удалось удалить уведомление.", true);
+    return;
+  }
+  state.activity = (state.activity || []).filter((item) => item.id !== id);
+  showToast("Уведомление удалено.");
+  render();
+}
+
+async function deleteAllActivity() {
+  if (state.role !== "foreman") return;
+  const ok = await confirmAction("Удалить все уведомления? Файлы, фото и проценты работ останутся.");
+  if (!ok) return;
+  const response = await fetch(SUPABASE_URL + "/rest/v1/activity_log?kind=neq.state", {
+    method: "DELETE",
+    headers: sbHeaders()
+  });
+  if (!response.ok) {
+    showToast("Не удалось очистить уведомления.", true);
+    return;
+  }
+  state.activity = [];
+  showToast("Уведомления удалены.");
+  render();
+}
+
 async function saveMoneySplit(form) {
   const object = currentObject();
   if (!object || !form) return;
   const data = new FormData(form);
+  const received = Math.max(0, Number(data.get("received")) || 0);
   const materials = Math.max(0, Number(data.get("materials")) || 0);
   const work = Math.max(0, Number(data.get("work")) || 0);
-  const changed = Number(object.spentMaterials) !== materials || Number(object.spentWork) !== work;
+  object.cashPaid = received;
   object.spentMaterials = materials;
   object.spentWork = work;
   saveState(true);
   const saved = await saveProjectState();
   if (!saved) return;
-  if (changed) {
-    await logActivity("money", "Распределены наличные", "На материалы " + formatMoney(materials) + ". На работу " + formatMoney(work));
-  }
   haptic("success");
-  showToast("Суммы сохранены. Заказчик увидит их на главной.");
+  showToast("Баланс исправлен. Заказчик увидит новые суммы.");
   render();
 }
 
@@ -1825,6 +1863,8 @@ function onAppClick(event) {
     goTab(target.getAttribute("data-tab"));
   } else if (action === "logout") logout();
   else if (action === "open-news") pushScreen({ name: "news" });
+  else if (action === "delete-activity") deleteActivity(target.getAttribute("data-id"));
+  else if (action === "delete-all-activity") deleteAllActivity();
   else if (action === "refresh-camera") render();
   else if (action === "mark-seen") {
     state.seenAt = new Date().toISOString();
@@ -2062,7 +2102,7 @@ function boot() {
   if (nrg) {
     nrg.address = "ЖК Botanika Saroyi, ул. Шахриобод, 38/1";
     nrg.foremanName = "Алексей";
-    nrg.cashPaid = 700;
+    if (nrg.cashPaid == null) nrg.cashPaid = 700;
   }
   resolveSession();
   if (state.role) {
