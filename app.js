@@ -53,6 +53,9 @@ function createDemoState() {
         foremanName: "Алексей",
         contractBase: 0,
         addendum: 0,
+        cashPaid: 700,
+        spentMaterials: 0,
+        spentWork: 0,
         startDate: "2026-12-26",
         contractSigned: true,
         stages: [
@@ -269,6 +272,17 @@ function sumAmount(docs) {
 
 function contractTotal(object) {
   return (Number(object.contractBase) || 0) + (Number(object.addendum) || 0);
+}
+
+function cashTotal(object) {
+  return Number(object && object.cashPaid) || 0;
+}
+
+function moneySplit(object) {
+  const received = cashTotal(object);
+  const materials = Number(object && object.spentMaterials) || 0;
+  const work = Number(object && object.spentWork) || 0;
+  return { received: received, materials: materials, work: work, left: received - materials - work };
 }
 
 function loadState() {
@@ -883,6 +897,7 @@ function renderClientHome() {
   const stage = currentStage(object);
   const acts = docsFor(object.id, "act");
   const receipts = docsFor(object.id, "receipt");
+  const split = moneySplit(object);
   return (
     renderNewsTeaser() +
     '<section class="card">' +
@@ -896,10 +911,12 @@ function renderClientHome() {
     '<div class="bar"><i style="width:' + progress + '%"></i></div>' +
     "</section>" +
     '<div class="kpi-grid">' +
-    '<div class="kpi"><span class="muted small">Договор</span><b>' + (contractTotal(object) ? formatMoney(contractTotal(object)) : "подписан") + "</b></div>" +
-    '<div class="kpi"><span class="muted small">Акты</span><b>' + formatMoney(sumAmount(acts)) + "</b></div>" +
-    '<div class="kpi"><span class="muted small">Материалы</span><b>' + formatMoney(sumAmount(receipts)) + "</b></div>" +
+    '<div class="kpi"><span class="muted small">Получено</span><b>' + formatMoney(split.received) + "</b></div>" +
+    '<div class="kpi"><span class="muted small">' + (split.left < 0 ? "Сверх суммы" : "Остаток") + "</span><b>" + formatMoney(Math.abs(split.left)) + "</b></div>" +
+    '<div class="kpi"><span class="muted small">На материалы</span><b>' + formatMoney(split.materials) + "</b></div>" +
+    '<div class="kpi"><span class="muted small">На работу</span><b>' + formatMoney(split.work) + "</b></div>" +
     '<div class="kpi"><span class="muted small">Прораб</span><b>' + escapeHtml(object.foremanName) + "</b></div>" +
+    '<div class="kpi"><span class="muted small">Договор</span><b>' + (contractTotal(object) ? formatMoney(contractTotal(object)) : "подписан") + "</b></div>" +
     '<button type="button" class="kpi" data-action="tab" data-tab="photos" style="border:0;width:100%;text-align:left;color:inherit;min-height:92px"><span class="muted small">Смотреть</span><b>Фотоотчёты</b></button>' +
     '<button type="button" class="kpi" data-action="tab" data-tab="camera" style="border:0;width:100%;text-align:left;color:inherit;min-height:92px"><span class="muted small">Смотреть</span><b>Видеонаблюдение</b></button>' +
     '<button type="button" class="kpi" data-action="tab" data-tab="docs" data-docs="estimate" style="border:0;width:100%;text-align:left;color:inherit;min-height:92px"><span class="muted small">По этапам</span><b>Сметы</b></button>' +
@@ -1004,7 +1021,18 @@ function renderClientDocs() {
 }
 
 function renderForemanObjects() {
+  const object = currentObject();
+  const split = object ? moneySplit(object) : { materials: 0, work: 0 };
   return (
+    (object
+      ? '<form class="card stack" id="money-form" style="margin-bottom:12px">' +
+        "<h2>Куда ушли 700 $</h2>" +
+        '<p class="small muted">Заказчик видит эти две суммы на главной. Остаток считается сам.</p>' +
+        '<label class="field">На материалы, $<input type="number" name="materials" min="0" step="0.01" value="' + escapeHtml(String(split.materials || "")) + '" placeholder="0"></label>' +
+        '<label class="field">На работу, $<input type="number" name="work" min="0" step="0.01" value="' + escapeHtml(String(split.work || "")) + '" placeholder="0"></label>' +
+        '<button type="submit" class="primary-btn">Сохранить распределение</button>' +
+        "</form>"
+      : "") +
     '<button type="button" class="ghost-btn" data-action="tab" data-tab="camera" style="margin-bottom:12px">Видеонаблюдение</button>' +
     visibleObjects().map((object) => {
     const progress = overallProgress(object);
@@ -1641,6 +1669,26 @@ async function submitUpload() {
   render();
 }
 
+async function saveMoneySplit(form) {
+  const object = currentObject();
+  if (!object || !form) return;
+  const data = new FormData(form);
+  const materials = Math.max(0, Number(data.get("materials")) || 0);
+  const work = Math.max(0, Number(data.get("work")) || 0);
+  const changed = Number(object.spentMaterials) !== materials || Number(object.spentWork) !== work;
+  object.spentMaterials = materials;
+  object.spentWork = work;
+  saveState(true);
+  const saved = await saveProjectState();
+  if (!saved) return;
+  if (changed) {
+    await logActivity("money", "Распределены наличные", "На материалы " + formatMoney(materials) + ". На работу " + formatMoney(work));
+  }
+  haptic("success");
+  showToast("Суммы сохранены. Заказчик увидит их на главной.");
+  render();
+}
+
 async function saveScheduleForm() {
   const form = document.getElementById("schedule-form");
   if (!form) return;
@@ -1845,6 +1893,11 @@ function onAppSubmit(event) {
   if (event.target && event.target.id === "schedule-form") {
     event.preventDefault();
     saveScheduleForm();
+    return;
+  }
+  if (event.target && event.target.id === "money-form") {
+    event.preventDefault();
+    saveMoneySplit(event.target);
   }
 }
 
@@ -1936,7 +1989,10 @@ async function saveProjectState() {
           stages: object.stages,
           schedule: schedule,
           contractBase: Number(object.contractBase) || 0,
-          addendum: Number(object.addendum) || 0
+          addendum: Number(object.addendum) || 0,
+          cashPaid: Number(object.cashPaid) || 0,
+          spentMaterials: Number(object.spentMaterials) || 0,
+          spentWork: Number(object.spentWork) || 0
         }),
         author: state.userName || ""
       })
@@ -1993,6 +2049,9 @@ async function loadProjectState() {
     }
     if (payload.contractBase != null) object.contractBase = Number(payload.contractBase) || 0;
     if (payload.addendum != null) object.addendum = Number(payload.addendum) || 0;
+    if (payload.cashPaid != null) object.cashPaid = Number(payload.cashPaid) || 0;
+    if (payload.spentMaterials != null) object.spentMaterials = Number(payload.spentMaterials) || 0;
+    if (payload.spentWork != null) object.spentWork = Number(payload.spentWork) || 0;
   });
   return true;
 }
@@ -2003,6 +2062,7 @@ function boot() {
   if (nrg) {
     nrg.address = "ЖК Botanika Saroyi, ул. Шахриобод, 38/1";
     nrg.foremanName = "Алексей";
+    nrg.cashPaid = 700;
   }
   resolveSession();
   if (state.role) {
