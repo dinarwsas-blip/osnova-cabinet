@@ -532,10 +532,23 @@ function logout() {
   render();
 }
 
+function logoMark(size) {
+  return (
+    '<svg width="' + size + '" height="' + size + '" viewBox="0 0 64 64" aria-label="ОСНОВА" style="width:' + size +
+    'px;height:' + size + 'px;border-radius:12px;display:block;flex:0 0 auto;background:#1a2a40">' +
+    '<rect width="64" height="64" rx="12" fill="#1a2a40"/>' +
+    '<rect x="10" y="10" width="18" height="18" rx="2" fill="#ffffff"/>' +
+    '<rect x="36" y="10" width="18" height="18" rx="2" fill="#ffffff"/>' +
+    '<rect x="10" y="36" width="18" height="18" rx="2" fill="#ffffff"/>' +
+    '<rect x="36" y="36" width="18" height="18" rx="2" fill="#ffffff"/>' +
+    "</svg>"
+  );
+}
+
 function headerHtml(subtitle) {
   const back = ui.showHeaderBack
     ? '<button type="button" class="icon-btn" data-action="back" aria-label="Назад">←</button>'
-    : '<img class="logo" src="logo.svg" alt="ОСНОВА">';
+    : logoMark(44);
   return (
     '<header class="topbar">' +
     back +
@@ -555,19 +568,19 @@ function demoBannerHtml() {
 }
 
 const NAV_ICONS = {
-  home: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>',
-  stages: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 20.5 8 12 12.5 3.5 8 12 3.5z"/><path d="M3.5 12 12 16.5 20.5 12"/><path d="M3.5 16.5 12 21 20.5 16.5"/></svg>',
-  schedule: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3.5v3.5M16 3.5v3.5"/></svg>',
-  contract: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.2L19 8.2V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z"/><path d="M14 3.5V8h4.8M8.5 13h7M8.5 16.5h5"/></svg>',
-  act: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="m8.2 12.2 2.4 2.4 5-5.2"/></svg>',
-  receipt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12V20l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 20V3.5z"/><path d="M9 8.5h6M9 12h6"/></svg>',
-  photos: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 8h3.2l1.6-2h5.4l1.6 2H19.5V19h-15V8z"/><circle cx="12" cy="13.2" r="2.7"/></svg>',
-  files: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7.5h6l2 2h7v9h-15v-11z"/></svg>'
+  home: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>',
+  stages: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><path d="M12 3.5 20.5 8 12 12.5 3.5 8 12 3.5z"/><path d="M3.5 12 12 16.5 20.5 12"/><path d="M3.5 16.5 12 21 20.5 16.5"/></svg>',
+  schedule: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3.5v3.5M16 3.5v3.5"/></svg>',
+  contract: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><path d="M7 3.5h7.2L19 8.2V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z"/><path d="M14 3.5V8h4.8M8.5 13h7M8.5 16.5h5"/></svg>',
+  act: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="m8.2 12.2 2.4 2.4 5-5.2"/></svg>',
+  receipt: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><path d="M6 3.5h12V20l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 20V3.5z"/><path d="M9 8.5h6M9 12h6"/></svg>',
+  photos: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><path d="M4.5 8h3.2l1.6-2h5.4l1.6 2H19.5V19h-15V8z"/><circle cx="12" cy="13.2" r="2.7"/></svg>',
+  files: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;display:block"><path d="M4.5 7.5h6l2 2h7v9h-15v-11z"/></svg>'
 };
 
 function navHtml(items) {
   return (
-    '<nav class="nav">' +
+    '<nav class="nav" style="display:flex;gap:2px">' +
     items.map((item) => {
       const active = item.docs
         ? state.tab === "docs" && state.docsTab === item.docs
@@ -604,13 +617,11 @@ function renderLogin() {
   return (
     '<div class="' + screenClass(false) + '">' +
     headerHtml("") +
-    '<div style="margin-top:18vh">' +
-    '<h2 style="margin:0 0 10px">Вход</h2>' +
+    '<div style="margin-top:22vh">' +
+    '<h2 style="margin:0 0 12px;text-align:center">Вход</h2>' +
     '<div class="card unknown">' +
-    '<p class="small muted">версия 7 · NRG:67/2</p>' +
-    '<p class="muted">Введите код доступа. У каждого заказчика и у прораба свой код.</p>' +
     '<form id="login-form">' +
-    '<input id="access-code" name="code" type="text" autocomplete="off" placeholder="Код доступа" required style="margin:12px 0">' +
+    '<input id="access-code" name="code" type="text" autocomplete="off" placeholder="Код доступа" required style="margin:0 0 12px">' +
     error +
     '<button type="submit" class="primary-btn">Войти</button>' +
     "</form></div></div></div>"
